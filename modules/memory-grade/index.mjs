@@ -15,7 +15,7 @@
  * 作者：分享者  ·  许可：MIT
  */
 
-import { readFileSync, readdirSync, writeFileSync, statSync, unlinkSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync, statSync, unlinkSync, copyFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 // node:sqlite 是实验性 API，取不到就退回读不了——只影响「抄外部记忆」这一步，不影响别的。
 let sqliteModule = null
@@ -356,12 +356,22 @@ const SETTINGS_DEFS = [
     },
     {
       key: 'clsSelfCheck',
-      label: '② 盖章 · 每小时自检密级',
+      label: '② 盖章 · 定时自检密级',
       type: 'switch',
       hint:
-        '每小时自己对一遍库，把密级和判定对不上的补回去。' +
+        '定时自己对一遍库，把密级和判定对不上的补回去。' +
         '补密级那步是异步的，失败只写日志不重试，靠这个兜底不让它攒着。' +
-        '默认开。',
+        '默认开。频率见下一项。',
+    },
+    {
+      key: 'clsCheckEveryMin',
+      label: '② 盖章 · 自检间隔(分钟)',
+      type: 'number',
+      hint:
+        '多久自检补章一次。默认 10 分钟。' +
+        'event(浏览经历)走插件内部写入、绕过写库盖章，靠这个兜底；' +
+        '间隔太长会让空章攒到 daily 检查时还没补上。太短会跟插件写库抢锁，10 分钟够。',
+      placeholder: '10',
     },
     {
       key: 'enableGua',
@@ -443,7 +453,7 @@ const SETTINGS_DEFS = [
       key: 'enableDecay',
       label: '⑤ 遗忘 · 让记忆自己淡',
       type: 'switch',
-      hint: '久了没用到、又不重要的记忆会先休眠、再归档成一行的摘要。置顶的和机密的不动。默认开。',
+      hint: '管「随时间渐降」：久了没被想起的记忆，重要度按遗忘曲线慢慢往下掉，先休眠、再归档成一行摘要。置顶和机密的不动。默认开。和下面「碎片压权重」不冲突——那个是一次性把水话压到低起点，这个是所有记忆随时间的整体下滑。',
     },
     {
       key: 'decaySleep',
@@ -480,8 +490,9 @@ const SETTINGS_DEFS = [
       label: '⑤ 遗忘 · 碎片压权重（不删，只让它淡）',
       type: 'switch',
       hint:
-        '打开（默认）：会话提炼出的短句（「先查一下」「这个是啥」这种没什么信息量的）' +
-        '重要度压到很低，让遗忘曲线自己去清。不删，只是让它不显眼。' +
+        '管「水话一次性压低起点」：会话提炼出的短句（「先查一下」「这个是啥」这种没信息量的），' +
+        '写库时就直接把重要度压到很低（压到多少见下面那项），之后交给上面的遗忘曲线去清。不删。' +
+        '和上面「让记忆自己淡」的分工：那个是所有记忆随时间慢慢降，这个只挑短句一上来就压低，降得又快又彻底。' +
         '机密、置顶、知识、规矩、事实、长期印象、约定这些一律不压。',
     },
     {
@@ -563,7 +574,7 @@ const SETTINGS_DEFS = [
 export default {
   id: 'memory-grade',
   name: '记忆总库',
-  version: '2.1.6',
+  version: '2.1.7',
   api: 1,
   description: '存记忆、判密级、贴标签、算时效，还能顺手标八卦。写库前自动盖章；遗忘只标时效、休眠归档不真删，真要删得手动对账——插件库里删了的，对账时这边跟着删（删前整条归档），绝不自动删。带实时大脑记各会话近况、按密级注入；过目不忘让知识类永不淡；模块自己消化整理的成果能双向写回插件库，让聊天召回得到。东西全在自己机器上，不联网、不外传。',
   panel: 'panel.js',
@@ -600,7 +611,8 @@ export default {
     trivialImportance: 0.1, // 碎片压到多少
     redLine: true, // 机密红线：非主人场合带家里身份就整条拦下
     neverForget: true,
-    clsSelfCheck: true, // 每小时自检密级 // 过目不忘：知识类重要度一直保持 0.6 以上
+    clsSelfCheck: true, // 定时自检密级（兜底补 event 等绕过写库盖章的空章）
+    clsCheckEveryMin: 10, // 自检间隔，默认 10 分钟（原固定 1 小时太长，空章攒到 daily 还没补）
     inboxKeepDays: 30, // 收件箱归档保留天数，超了自动删
     bakKeepDays: 7, // .bak 备份保留天数，超了自动删
     autoStamp: true,
@@ -629,6 +641,7 @@ export default {
     // 填了 ownerKey 就再分一层子目录，避免多个角色串数据
     let store = null
     let dataDir = ''
+    let storeEngine = 'json'
     try {
       const own = String(api.settings().ownerKey || '').trim()
       const dir = own
@@ -652,6 +665,7 @@ export default {
         }
       }
       if (!store) store = openStore(dir)
+      storeEngine = engine
       api.log?.info?.('[memory-grade] 记忆库引擎：' + engine)
       if (own) api.log?.info?.('[memory-grade] 记忆库目录：' + dir)
     } catch (error) {
@@ -916,6 +930,8 @@ export default {
     // 那条已经修了，但补密级本身是异步的，失败只写日志不重试。
     // 这里每小时自己对一遍库，把密级和判定对不上的补回去——兜底，不让它攒着。
     if (st.clsSelfCheck !== false) {
+      const checkMin = Number(st.clsCheckEveryMin)
+      const checkEvery = Number.isFinite(checkMin) && checkMin > 0 ? checkMin : 10
       clsCheckTimer = setInterval(
         () => {
           try {
@@ -960,7 +976,7 @@ export default {
             api.log?.warn?.('[memory-grade] 密级自检失败：' + error.message)
           }
         },
-        60 * 60 * 1000,
+        checkEvery * 60 * 1000,
       )
       clsCheckTimer.unref?.()
     }
@@ -1933,6 +1949,111 @@ api.on('prompt', (content, info) => {
         state: m.state || '',
       }))
       return { ok: true, total, offset, limit, items: page }
+    } catch (e) {
+      return { ok: false, message: String(e?.message || e) }
+    }
+  }, { access: 'panel' })
+
+  // 2026-12-05 加：记忆体检（只读，不改库）。
+  // 把本机 daily.mjs 的体检核心做进模块，装了模块的人自己也能点按钮自查。
+  // 查四样：密级盖错、重要度脏、知识标签贴错、各密级条数。判定用模块自己的 grader，
+  // 跟写库时同一套规则，不会出现"判的和查的对不上"。
+  api.route('/check', async () => {
+    try {
+      if (!store) return { ok: false, message: '记忆库没开' }
+      const g = grader()
+      const WATCHED = /^(在B站看了|在抖音看了|在知乎看了|在微博看了|在贴吧看了|在小黑盒看了|热榜巡游|热榜上看到|热榜看到|按提示词画了)/
+      const HOTLIST = /^热榜(巡游|上看到|看到|：|:)/
+      const rows = store.all() || []
+      const cls = { secret: 0, internal: 0, public: 0, ungraded: 0 }
+      const gradedWrong = [], impBad = [], knowBad = []
+      let total = 0
+      for (const it of rows) {
+        if (it.invalidAt || it.state === 'archived') continue
+        total++
+        const txt = String(it.text || '').trim()
+        const should = (g && typeof g.classify === 'function')
+          ? g.classify({ text: it.text, tags: it.tags, chatId: it.chatId, pin: it.pin })
+          : (it.cls || 'internal')
+        if (!it.cls) cls.ungraded++
+        else cls[it.cls] = (cls[it.cls] || 0) + 1
+        const imp = it.importance
+        if (imp !== undefined && imp !== null && (typeof imp !== 'number' || imp < 0 || imp > 1)) {
+          impBad.push({ id: it.id, importance: imp, text: txt.slice(0, 24) })
+        }
+        if ((it.tags || []).includes('知识') && WATCHED.test(txt)) {
+          let pure = HOTLIST.test(txt)
+          if (!pure) {
+            const mm = txt.match(/》：/)
+            const body = mm ? txt.slice(txt.indexOf(mm[0]) + mm[0].length).trim() : txt
+            pure = body.length < 12
+          }
+          if (pure) knowBad.push({ id: it.id, text: txt.slice(0, 24) })
+        }
+        if (it.cls && it.cls !== should) {
+          gradedWrong.push({ id: it.id, have: it.cls, should, text: txt.slice(0, 24) })
+        }
+      }
+      return {
+        ok: true, at: new Date().toISOString(), total, cls,
+        // 2026-12-06 爸爸指出：没盖章本就是异常（设计是写入即盖章），不能只当中性统计项。
+        // 面板据此把 ungraded 标红提示，别让它悄悄躺着不报。
+        ungraded_bad: cls.ungraded,
+        graded_wrong: gradedWrong.length, sample_wrong: gradedWrong.slice(0, 5),
+        imp_bad: impBad.length, sample_imp: impBad.slice(0, 5),
+        know_bad: knowBad.length, sample_know: knowBad.slice(0, 5),
+      }
+    } catch (e) {
+      return { ok: false, message: String(e?.message || e) }
+    }
+  }, { access: 'panel' })
+
+  // 2026-12-05 加：按新规一键重盖全库密级。只改 cls，写前整库备份。
+  // 面板先调 /check 预览，用户确认后带 ?apply=1 调这个才真写。
+  api.route('/check/apply', async (req) => {
+    try {
+      if (!store) return { ok: false, message: '记忆库没开' }
+      const q = api.core?.http?.query?.(req) || {}
+      if (String(q.apply || '') !== '1') return { ok: false, message: '要带 apply=1 才真写' }
+      // 1.2.x 没有面板来源校验，写操作挡掉（和 /mem/update 等同级）
+      if (!supportsRouteAccess) return writeBlocked()
+      const g = grader()
+      const rows = store.all() || []
+      const changes = []
+      for (const it of rows) {
+        if (it.invalidAt || it.state === 'archived') continue
+        const should = (g && typeof g.classify === 'function')
+          ? g.classify({ text: it.text, tags: it.tags, chatId: it.chatId, pin: it.pin })
+          : null
+        // 2026-12-06 爸爸定：没盖章也是异常（设计是写入即盖章），空密级补上=往里填，不算往下压。
+        if (should && it.cls !== should) changes.push({ id: it.id, have: it.cls || '(空)', should })
+      }
+      if (!changes.length) return { ok: true, changed: 0, backup: '' }
+      // 写前备份整库（json/sqlite 都备）。拿不到路径就拒绝写库，绝不"跳过备份还继续改"。
+      let backup = ''
+      try {
+        let src = store.file
+        if (!src || !existsSync(src)) {
+          // 兜底：按当前引擎拼出数据文件路径
+          const dir = String(dataDir || '').trim()
+          if (!dir) return { ok: false, message: '拿不到记忆库路径，没写库' }
+          src = join(dir, storeEngine === 'sqlite' ? 'memory.sqlite' : 'memory.json')
+        }
+        if (!src || !existsSync(src)) return { ok: false, message: '记忆库文件不存在，没写库：' + src }
+        const bak = src + '.bak-recheck-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16)
+        copyFileSync(src, bak)
+        backup = bak
+      } catch (e) {
+        return { ok: false, message: '备份失败，没写库：' + String(e?.message || e) }
+      }
+      // 只改 cls，走 store.update（兼容 json/sqlite 两种引擎）
+      let n = 0
+      for (const c of changes) {
+        if (store.update(c.id, { cls: c.should })) n++
+      }
+      store.flush?.()
+      api.log?.info?.('[memory-grade] 一键重盖 ' + n + ' 条，备份 ' + (backup || '无'))
+      return { ok: true, changed: n, backup }
     } catch (e) {
       return { ok: false, message: String(e?.message || e) }
     }

@@ -23,6 +23,11 @@ return function MemoryGradePanel({ toast }) {
   // 2026-11-30 加：反向写回插件库
   const [rev, setRev] = React.useState(null)
   const [revBusy, setRevBusy] = React.useState('')
+  // 2026-12-05 加：记忆体检（只读自查）+ 一键重盖
+  const [check, setCheck] = React.useState(null)
+  const [checkBusy, setCheckBusy] = React.useState(false)
+  const [recheck, setRecheck] = React.useState(null)
+  const [recheckBusy, setRecheckBusy] = React.useState(false)
 
   const load = () => {
     call('/inbox/stats').then(setStats).catch(() => setStats(null))
@@ -186,6 +191,34 @@ return function MemoryGradePanel({ toast }) {
       else toast('能回灌 ' + r.add + ' 条、更新 ' + r.update + ' 条（只预览）', 'ok')
     } catch (e) { toast(e.message, 'err') }
     setRevBusy('')
+  }
+
+  // 2026-12-05 加：记忆体检，只读，不改库
+  const runCheck = async () => {
+    setCheckBusy(true)
+    try {
+      const r = await call('/check')
+      setCheck(r)
+      if (!r.ok) toast(r.message || '体检出错', 'err')
+      else toast('体检完 ' + r.total + ' 条：没盖章 ' + (r.ungraded_bad || 0) + '、盖错 ' + r.graded_wrong + '、知识标签错 ' + r.know_bad + '、重要度脏 ' + r.imp_bad, 'ok')
+    } catch (e) { toast(e.message, 'err') }
+    setCheckBusy(false)
+  }
+
+  // 2026-12-05 加：按新规一键重盖密级，写前整库备份
+  const runRecheck = async () => {
+    if (!window.confirm('按现在的规则重盖全库密级？只改盖错的密级，写前自动整库备份。确定继续？')) return
+    setRecheckBusy(true)
+    try {
+      const r = await call('/check/apply?apply=1')
+      setRecheck(r)
+      if (!r.ok) toast(r.message || '重盖出错', 'err')
+      else {
+        toast(r.changed ? ('重盖 ' + r.changed + ' 条，已备份') : '没有要改的', 'ok')
+        runCheck() // 重盖完自动再体检查一遍
+      }
+    } catch (e) { toast(e.message, 'err') }
+    setRecheckBusy(false)
   }
 
   // 2026-11-24 修：/inbox/stats 返回的字段是 total 和 undone，原来这里找 pending，
@@ -365,6 +398,42 @@ return function MemoryGradePanel({ toast }) {
               : h('div', { className: 'ab-muted' }, '模块没接管到插件的写入入口。可能插件版本变了，或者模块没启动。'),
             h('div', { className: 'ab-muted', style: { marginTop: 4 } },
               '想在设置里关掉：找到「写库前自动盖章」开关。'))),
+
+    // ---- 记忆体检（2026-12-05 加）----
+    h(FoldCard, {
+      id: 'check',
+      title: '记忆体检',
+      desc: '给全库做一次只读体检：密级盖错没、知识标签贴错没、重要度脏没。不删不改，点一下才算。',
+    },
+      h('div', { className: 'ab-small', style: { lineHeight: 1.8 } },
+        h('div', { className: 'ab-muted', style: { marginBottom: 8 } },
+          '判定用模块自己的规则，跟写库时同一套。查出的问题只列前 5 条样例，方便你按 id 去记忆库里改。'),
+        h('div', { className: 'ab-flex', style: { gap: 8, flexWrap: 'wrap' } },
+          h(ui.Btn, { small: true, onClick: runCheck, disabled: checkBusy || recheckBusy },
+            checkBusy ? '查着呢…' : '体检一遍'),
+          h(ui.Btn, { small: true, onClick: runRecheck, disabled: checkBusy || recheckBusy },
+            recheckBusy ? '改着呢…' : '按新规一键修复'),
+          check && check.ok && (check.graded_wrong > 0 || (check.ungraded_bad || 0) > 0)
+            ? h('span', { className: 'ab-muted', style: { color: '#c62828' } },
+                (check.graded_wrong > 0 ? '有 ' + check.graded_wrong + ' 条盖错，' : '') + ((check.ungraded_bad || 0) > 0 ? '有 ' + check.ungraded_bad + ' 条没盖章，' : '') + '可点修复')
+            : null),
+        recheck && !recheck.ok
+          ? h('div', { className: 'ab-muted', style: { marginTop: 8, color: '#c62828' } }, '修复出错：' + (recheck.message || '未知'))
+          : null,
+        check
+          ? h('div', { className: 'ab-muted', style: { marginTop: 8 } },
+              check.ok
+                ? h('div', null,
+                    h('div', null, '共 ' + check.total + ' 条（密级：机密 ' + (check.cls.secret || 0) + ' / 内部 ' + (check.cls.internal || 0) + ' / 公开 ' + (check.cls.public || 0) + ' / 没盖 ' + (check.cls.ungraded || 0) + '）'),
+                    h('div', null, '没盖章 ' + (check.ungraded_bad || 0) + ' · 密级盖错 ' + check.graded_wrong + ' · 知识标签错 ' + check.know_bad + ' · 重要度脏 ' + check.imp_bad),
+                    ((check.ungraded_bad || 0) + check.graded_wrong + check.know_bad + check.imp_bad) === 0
+                      ? h('div', { style: { color: '#2e7d32' } }, '全绿，没毛病')
+                      : h('div', null,
+                          check.sample_wrong.length ? h('div', null, '盖错样例：' + check.sample_wrong.map((x) => x.id + '(' + x.have + '→' + x.should + ')').join('、')) : null,
+                          check.sample_know.length ? h('div', null, '知识标签错样例：' + check.sample_know.map((x) => x.id).join('、')) : null,
+                          check.sample_imp.length ? h('div', null, '重要度脏样例：' + check.sample_imp.map((x) => x.id).join('、')) : null))
+                : '出错：' + (check.message || '未知'))
+          : null)),
 
     // ---- 对标插件总库的对账删除（2026-11-29 加）----
     h(FoldCard, {
