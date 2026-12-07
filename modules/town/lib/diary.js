@@ -11,6 +11,7 @@
  */
 
 import { dayKey } from './util.js'
+import { askWithModel } from './model.js'
 
 const MAX_CHARS = 420
 const TIMEOUT = 25_000
@@ -69,7 +70,7 @@ export function buildDiaryPrompt({ state, now, weather }) {
     material.length ? '今天发生的（按时间）：\n' + material.map((x) => '- ' + x).join('\n') : '今天很安静，没什么特别的事。',
   ].filter(Boolean)
   return {
-    system: [`你是一个住在小世界里的姑娘，正坐在自己房间的书桌前写今天的日记。`, ...RULES].join('\n'),
+    system: [`你是一个住在蓝汐小镇里的姑娘，正坐在自己房间的书桌前写今天的日记。`, ...RULES].join('\n'),
     text: head.join('\n'),
   }
 }
@@ -111,7 +112,7 @@ export function localDiary({ state, now, weather }) {
  * 写今天的日记（如果还没写）。
  * @returns {{ text: string, byModel: boolean, why?: string } | null}
  */
-export async function writeDiary({ api, state, now = Date.now(), weather }) {
+export async function writeDiary({ api, state, now = Date.now(), weather, resolveModel = null }) {
   const key = dayKey(now)
   const stats = state.diaryStats || { day: key, n: 0 }
   if (stats.day !== key) {
@@ -126,7 +127,8 @@ export async function writeDiary({ api, state, now = Date.now(), weather }) {
   let timer = null
   try {
     const out = await Promise.race([
-      api.ask({ system: prompt.system, text: prompt.text, maxTokens: 520 }),
+      resolveModel ? askWithModel(api, resolveModel, { system: prompt.system, text: prompt.text, maxTokens: 520 })
+        : api.ask({ system: prompt.system, text: prompt.text, maxTokens: 520 }),
       new Promise((resolve) => {
         timer = setTimeout(() => resolve(null), TIMEOUT)
         if (timer.unref) timer.unref()

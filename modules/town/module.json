@@ -1,25 +1,26 @@
 {
   "id": "town",
-  "name": "小世界",
-  "version": "0.4.0",
-  "description": "给她一个小世界：她自己的房间、和主人一起住的家、有邻居的公园、只上半天的学校。有真实天气、会突然发生的小事、跟邻居的熟络度、每天的日记，世界里还能搬进新的人。",
+  "name": "蓝汐小镇",
+  "version": "0.10.23",
+  "description": "给她一座有几百个居民的城：七个分区、92 个地点，居民各有作息。她会饿会累，邻居会来敲门、发消息、约她几点见面——答应了就真的会去；主人也能主动约人在某处碰面，给的零用钱真进钱包，她会讲今天真实发生过的事。自带城市，装上即完整；面板可选模型，世界每 10 秒刷新。",
   "category": "social",
-  "tags": ["世界", "陪伴", "邻居", "日记", "天气"],
-  "author": "老爸",
+  "tags": [
+    "世界",
+    "城市",
+    "陪伴",
+    "邻居",
+    "日记"
+  ],
+  "author": "Maek",
   "license": "MIT",
   "api": 1,
   "minPluginVersion": "1.2.0",
   "requires": [],
-  "capabilities": ["filesystem", "network", "plugin-internals"],
+  "capabilities": [
+    "filesystem",
+    "network",
+    "plugin-internals"
+  ],
   "panel": "panel.js",
-  "settings": [
-    { "key": "perception", "label": "每轮把「你在哪」告诉她", "type": "switch", "hint": "关掉以后她就不再自动知道自己在哪，只能靠工具查" },
-    { "key": "followRoutine", "label": "按作息自己走动", "type": "switch", "hint": "开着她会自己去上学、放学回家；关掉就停在原地" },
-    { "key": "npcTalk", "label": "让她能跟人搭话", "type": "switch", "hint": "关掉以后 talk_to 这个工具不会出现" },
-    { "key": "npcModel", "label": "邻居用模型回话", "type": "switch", "hint": "开着邻居按自己的性格回话，每次搭话一次小模型调用；关掉只用本地台词，零成本" },
-    { "key": "weather", "label": "有天气", "type": "switch", "hint": "按日期推晴雨雪，下雨下雪公园里人变少。纯本地计算，不花钱" },
-    { "key": "events", "label": "会遇到小事", "type": "switch", "hint": "走到某处触发事件卡，两三个选择，结果都是写好的，不调模型" },
-    { "key": "diary", "label": "每天写日记", "type": "switch", "hint": "每天 22 点她写一段，一天一次模型调用；关掉就不写" },
-    { "key": "residents", "label": "允许世界里多出新面孔", "type": "switch", "hint": "开着的时候，聊到的人或路上遇见的人能真的住进这个世界（上限 12 人、每天 1 个、家里不加）。关掉就只有原来那几位" }
-  ]
+  "settings": []
 }

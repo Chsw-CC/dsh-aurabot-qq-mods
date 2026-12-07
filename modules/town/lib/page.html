@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>小世界</title>
+<title>蓝汐小镇</title>
 <style>
   :root {
     --bg: #10141d;
@@ -47,8 +47,17 @@
     font-size: 11px; padding: 1px 8px; border-radius: 999px;
     background: rgba(255,212,121,.14); color: var(--she); border: 1px solid rgba(255,212,121,.3);
   }
-  nav { display: flex; gap: 8px; padding: 10px 16px 0; }
-  nav button {
+  nav { display: flex; align-items: center; gap: 8px; padding: 10px 16px 0; flex-wrap: wrap; }
+  #tabs { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+  #tools { display: flex; gap: 7px; margin-left: auto; flex: none; }
+  #tools button {
+    background: rgba(122,162,255,.1); color: #a9c6f5; border: 1px solid rgba(122,162,255,.35);
+    border-radius: 999px; padding: 5px 13px; cursor: pointer; font-size: 12px;
+    white-space: nowrap;
+  }
+  #tools button:hover { background: rgba(122,162,255,.24); }
+  #tools button:disabled { opacity: .45; cursor: default; }
+  #tabs button {
     background: var(--card);
     color: var(--muted);
     border: 1px solid var(--line);
@@ -58,12 +67,12 @@
     font-size: 12px;
     display: flex; align-items: center; gap: 6px;
   }
-  nav button .cnt {
+  #tabs button .cnt {
     font-size: 10px; min-width: 15px; height: 15px; line-height: 15px;
     border-radius: 999px; background: #2f3c58; color: #a8b6d0; text-align: center; padding: 0 4px;
   }
-  nav button.on { background: var(--accent); border-color: var(--accent); color: #0d1220; font-weight: 600; }
-  nav button.on .cnt { background: rgba(13,18,32,.28); color: #0d1220; }
+  #tabs button.on { background: var(--accent); border-color: var(--accent); color: #0d1220; font-weight: 600; }
+  #tabs button.on .cnt { background: rgba(13,18,32,.28); color: #0d1220; }
 
   /* 事件卡 */
   #eventbar {
@@ -83,7 +92,7 @@
   main { flex: 1; display: flex; gap: 12px; padding: 12px 16px 16px; min-height: 0; }
   .stage { flex: 1; position: relative; min-width: 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
   canvas { display: block; width: 100%; height: 100%; }
-  aside { width: 258px; display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow: auto; padding-right: 2px; }
+  aside { width: 300px; display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow: auto; padding-right: 2px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; flex: none; }
   .card h3 { margin: 0 0 6px; font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: .6px; display: flex; justify-content: space-between; }
   .card h3 span { font-weight: 400; color: #6d7a94; }
@@ -102,6 +111,43 @@
   .away b { color: #b9c6de; font-weight: 600; }
   .diary { font-size: 11.8px; color: #c6d0e4; line-height: 1.75; white-space: pre-wrap; max-height: 168px; overflow: auto; }
   .diary .when { color: #7f8ba3; font-size: 10.5px; margin-bottom: 4px; }
+  .crowdgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 12px; }
+  .crowdrow { display: flex; justify-content: space-between; font-size: 11.5px; color: #b9c6de; }
+  .crowdrow i { color: #7f8ba3; font-style: normal; font-size: 10.5px; }
+
+  /* 她：饿了没、还有多少钱 */
+  .bar { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
+  .bar i { font-style: normal; width: 24px; flex: none; font-size: 10.5px; color: #7f8ba3; }
+  .bar .track { flex: 1; height: 6px; border-radius: 3px; background: #222c42; overflow: hidden; }
+  .bar .fill { height: 100%; border-radius: 3px; transition: width .25s; }
+  .bar b { font-weight: 400; font-size: 10.5px; color: #9fb0cc; width: 22px; text-align: right; flex: none; }
+  .mood { font-size: 11.5px; color: #b9c6de; margin-top: 3px; }
+  /* 答应过的事：几点要去哪 */
+  .promise { font-size: 11px; color: #e0c48c; margin-top: 4px; line-height: 1.5; }
+  .promise b { color: #f2d7a4; font-weight: 600; }
+  .promise.late { color: #ff9c9c; }
+  .promise.late b { color: #ffb3b3; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .chips button {
+    background: rgba(122,162,255,.13); color: #a9c6f5; border: 1px solid rgba(122,162,255,.3);
+    border-radius: 7px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+  }
+  .chips button:hover { background: rgba(122,162,255,.26); }
+  .chips button:disabled { opacity: .4; cursor: default; }
+
+  /* 对话：她今天跟谁说了什么 */
+  .talks { max-height: 330px; display: flex; flex-direction: column; min-height: 0; }
+  .talks h3 { flex: none; }
+  #talks { overflow: auto; font-size: 12px; min-height: 0; }
+  .tk { padding: 6px 0; border-bottom: 1px dashed #222c42; }
+  .tk:last-child { border-bottom: 0; }
+  .tk .meta { color: #6d7a94; font-size: 10.5px; margin-bottom: 3px; }
+  .tk .meta b { color: #9fb0cc; font-weight: 600; }
+  .tk .ln { display: flex; gap: 6px; line-height: 1.6; padding: 1px 0; }
+  .tk .ln i { font-style: normal; color: #7f8ba3; flex: none; width: 46px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tk .ln span { color: #c6d0e4; flex: 1; min-width: 0; word-break: break-word; }
+  .tk .ln.her i { color: #7aa2ff; }
+  .tk .ln.her span { color: #a9c6f5; }
 </style>
 </head>
 <body>
@@ -112,18 +158,40 @@
   <span class="weather" id="weather" style="display:none"></span>
   <span class="free" id="free" style="display:none">自己的时间</span>
 </header>
-<nav id="tabs"></nav>
+<nav>
+  <div id="tabs"></div>
+  <div id="tools">
+    <button id="btn-diary" title="让她现在写一篇日记">写一篇日记</button>
+    <button id="btn-refresh" title="立刻读一遍世界现在的状态">刷新</button>
+  </div>
+</nav>
 <div id="eventbar" style="display:none"></div>
 <main>
-  <div class="stage"><canvas id="cv"></canvas><div class="tip">点地上的位置，可以把她挪过去</div></div>
+  <div class="stage"><canvas id="cv"></canvas><div class="tip" id="tip">点地上的位置，可以把她挪过去</div></div>
   <aside>
     <div class="card">
-      <h3>在场</h3>
+      <h3>她 <span id="wallet"></span></h3>
+      <div id="bars"></div>
+      <div class="mood" id="mood"></div>
+      <div class="empty" id="lastmeal" style="font-size:11px"></div>
+      <div class="promise" id="promise"></div>
+      <div class="chips" id="menu"></div>
+    </div>
+    <div class="card talks">
+      <h3>对话 <span id="talkCnt"></span></h3>
+      <div id="talks" class="empty">…</div>
+    </div>
+    <div class="card">
+      <h3 id="hereTitle">在场</h3>
       <div id="here" class="empty">…</div>
     </div>
     <div class="card">
-      <h3>别处</h3>
+      <h3>这一片</h3>
       <div id="away" class="empty">…</div>
+    </div>
+    <div class="card">
+      <h3>城里的人 <span id="crowdCnt"></span></h3>
+      <div id="crowd" class="empty">…</div>
     </div>
     <div class="card">
       <h3>熟悉的人 <span id="bondCnt"></span></h3>
@@ -153,10 +221,99 @@ let state = null
 let view = null          // 当前看的是哪个场景（默认跟随她在的场景）
 let dpr = 1
 
+/**
+ * 调试用：?wx=rain&hour=21 可以强改天气和时刻，不用等真变天就知道图长什么样。
+ * 只是把取回来的 state 改一改，不写盘，刷新就没了。
+ */
+const QS = new URLSearchParams(location.search)
+const WX_NAME = { clear: '晴', cloudy: '多云', overcast: '阴', drizzle: '小雨', rain: '雨', snow: '雪', wind: '大风' }
+function applyOverrides() {
+  if (!state) return
+  const wx = QS.get('wx')
+  if (wx && WX_NAME[wx]) {
+    state.weather = { ...(state.weather || {}), kind: wx, name: WX_NAME[wx], wet: wx === 'rain' || wx === 'drizzle' || wx === 'snow' }
+  }
+  const hr = QS.get('hour')
+  if (hr !== null && hr !== '' && !Number.isNaN(Number(hr))) {
+    state.clock = String(Math.max(0, Math.min(23, Number(hr)))).padStart(2, '0') + ':00'
+  }
+  // ?promise=now / ?promise=late：只看「答应过的事」那一行长什么样，不写盘
+  const pm = QS.get('promise')
+  if (pm) {
+    const base = Date.now() + (pm === 'late' ? -20 * 60000 : 95 * 60000)
+    state.promises = [
+      { at: base, clock: hm(base), npc: '王阿姨', place: '三嫂家常菜', kind: 'meal', mins: Math.round((base - Date.now()) / 60000) },
+      { at: Date.now() + 270 * 60000, clock: hm(Date.now() + 270 * 60000), npc: '李爷爷', place: '凉亭', kind: 'go', mins: 270 },
+    ]
+  }
+  // ?meet=1：只看「如约」那一条在对话栏里长什么样，不写盘
+  if (QS.get('meet')) {
+    const now = Date.now()
+    state.talks = [
+      { at: now, kind: 'meet', npc: '王阿姨', title: '三嫂家常菜', lines: [
+        { who: '她', said: '我来了，排骨味都飘到楼下了。' },
+        { who: '王阿姨', said: '快坐，汤还烫着，别急着走。' },
+      ] },
+      ...(state.talks || []),
+    ]
+  }
+  // ?visit=1：只看现编拜访卡的渲染，不写盘、也不真应答。
+  // 文案取自真模型那次输出，只为量排版。
+  if (QS.get('visit')) {
+    state.event = {
+      id: 'dbg-visit', source: 'visit', kind: 'meal', byModel: true, __dbg: true,
+      npcName: '王阿姨', title: '王阿姨在门口',
+      text: '王阿姨端着一只搪瓷碗站在面馆门口，隔着玻璃朝她招手，碗里是刚出锅的赤豆糊。',
+      options: [{ id: 'a', label: '过去吃一碗' }, { id: 'b', label: '说吃过了' }],
+    }
+  }
+}
+
 const COLORS = {
-  home:   { floor: '#20283a', wall: '#2a3450', prop: '#2e3a56', propText: '#7f8dab', accent: 'rgba(255,178,122,.14)' },
-  park:   { floor: '#1b2a20', wall: '#243a2c', prop: '#2b4534', propText: '#7d9c88', accent: 'rgba(122,162,255,.14)' },
-  school: { floor: '#1e222e', wall: '#2a3040', prop: '#333c54', propText: '#8b95b3', accent: 'rgba(122,162,255,.14)' },
+  home:     { floor: '#20283a', wall: '#2a3450', prop: '#2e3a56', propText: '#7f8dab', accent: 'rgba(255,178,122,.14)' },
+  park:     { floor: '#1b2a20', wall: '#243a2c', prop: '#2b4534', propText: '#7d9c88', accent: 'rgba(122,162,255,.14)' },
+  school:   { floor: '#1e222e', wall: '#2a3040', prop: '#333c54', propText: '#8b95b3', accent: 'rgba(122,162,255,.14)' },
+  street:   { floor: '#26222c', wall: '#3a3040', prop: '#40354c', propText: '#9d8fab', accent: 'rgba(255,178,122,.14)' },
+  river:    { floor: '#1a2830', wall: '#22343e', prop: '#294250', propText: '#7f9fb0', accent: 'rgba(122,162,255,.14)' },
+  mountain: { floor: '#1c2a24', wall: '#253a2e', prop: '#2d4a38', propText: '#7fa88c', accent: 'rgba(122,162,255,.14)' },
+  amusement: { floor: '#2a2438', wall: '#3a3050', prop: '#453a5e', propText: '#b3a3cc', accent: 'rgba(255,178,122,.18)' },
+}
+
+/**
+ * 总览底图是 AI 画的一张等轴测小城，三个时段各一张（1200×800）。
+ * 这张图画的就是蓝汐小镇本身：湖在左边，居民楼在中间，老街在右上，
+ * 江在右下，学校操场在下面，山在北边——所以片区的位置是照着这张图量的。
+ * 天气不换图：阴晴雨雪都在这张底图上叠出来，图不动，才不会每次变天楼就跳位置。
+ */
+const ART_W = 1200, ART_H = 800
+const ART_SRC = { day: './art/day', dusk: './art/dusk', night: './art/night' }
+const ART_POS = {
+  park: [14, 27], mountain: [41, 11], street: [78, 29],
+  home: [46, 49], river: [86, 69], school: [40, 84],
+  amusement: [18, 68], // 湖边那块空地，牌子与别的片区不挨着
+}
+const artCache = {}
+function artImg(key) {
+  let im = artCache[key]
+  if (!im) {
+    im = new Image()
+    im.onload = () => { if (view === '__city') draw() }
+    im.onerror = () => { im.dead = true }
+    im.src = ART_SRC[key]
+    artCache[key] = im
+  }
+  return im
+}
+const artAlive = (im) => im && im.complete && im.naturalWidth > 0 && !im.dead
+function artKeyOf(hour) {
+  if (hour >= 20 || hour < 6) return 'night'
+  if (hour >= 17) return 'dusk'
+  return 'day'
+}
+/** 稳定伪随机，雨丝雪花的初始位置用 */
+function prand(i) {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
 }
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -178,7 +335,13 @@ async function api(path, body) {
 async function load() {
   try {
     state = await api('./state')
-    if (!view) view = state.she.scene
+    applyOverrides()
+    if (!view) {
+      // 一打开就是城市总览——面板第一眼该看见这座城，不是某个分区的平面图。
+      // 想直接看她所在的分区，地址上加 ?view=spot
+      const want = QS.get('view')
+      view = !state.city || want === 'spot' ? state.she.scene : '__city'
+    }
     render()
   } catch (e) {
     $('where').textContent = '读取失败'
@@ -200,6 +363,13 @@ function render() {
   $('sub').textContent = `${t.weekday}${t.part}` + (t.routine ? ' · ' + t.routine : '')
   $('free').style.display = t.free ? '' : 'none'
 
+  const tipEl = $('tip')
+  if (tipEl) {
+    tipEl.textContent = view === '__city'
+      ? '点片区进去看；亮成黄色的那片，就是她现在待的地方'
+      : '点地上的位置，可以把她挪过去'
+  }
+
   const wb = $('weather')
   if (t.weather) {
     wb.style.display = ''
@@ -212,6 +382,14 @@ function render() {
   // tabs（带人数）
   const tabs = $('tabs')
   tabs.innerHTML = ''
+  if (t.city) {
+    const cityBtn = document.createElement('button')
+    const allHere = Object.values(t.everywhere || {}).reduce((n, l) => n + l.length, 0)
+    cityBtn.innerHTML = `<span>${esc(t.city.name || '城')}</span>` + (allHere ? `<span class="cnt">${allHere}</span>` : '')
+    if (view === '__city') cityBtn.className = 'on'
+    cityBtn.onclick = () => { view = '__city'; render(); draw() }
+    tabs.appendChild(cityBtn)
+  }
   for (const [id, s] of Object.entries(t.scenes)) {
     const b = document.createElement('button')
     const n = ((t.everywhere || {})[id] || []).length
@@ -221,35 +399,138 @@ function render() {
     tabs.appendChild(b)
   }
 
+  // 她：饿不饿、累不累、兜里多少钱、这儿能点什么
+  const L = t.life
+  if (L) {
+    $('wallet').textContent = `${L.money} 块`
+    const bar = (label, v, color) =>
+      `<div class="bar"><i>${label}</i><div class="track"><div class="fill" style="width:${Math.max(2, Math.min(100, v))}%;background:${color}"></div></div><b>${v}</b></div>`
+    const hc = L.hungerV >= 78 ? '#ff7a7a' : L.hungerV >= 58 ? '#ffb27a' : '#7fd1a6'
+    const ec = L.energyV <= 12 ? '#ff7a7a' : L.energyV <= 28 ? '#ffb27a' : L.energyV <= 45 ? '#e8c46a' : '#7aa2ff'
+    $('bars').innerHTML = bar('饿', L.hungerV, hc) + bar('精神', L.energyV, ec)
+    $('mood').textContent = `${L.hunger}，${L.energy}`
+    const last = (L.meals || [])[0]
+    $('lastmeal').textContent = last
+      ? `上一顿 ${hm(last.at)} ${last.spot} · ${last.dish}${last.price ? ` ${last.price} 块` : ''}`
+      : '还没有吃东西的记录'
+    // 答应过的事：一条就够，多了她自己也记不住
+    const ps = t.promises || []
+    const pBox = $('promise')
+    if (!ps.length) {
+      pBox.textContent = ''
+      pBox.className = 'promise'
+    } else {
+      const p = ps[0]
+      const late = p.mins <= 0
+      const left = late ? '' : p.mins < 60 ? ` · ${p.mins} 分钟后` : ` · ${Math.round(p.mins / 60)} 小时后`
+      const more = ps.length > 1 ? `<div style="color:#9a8a6a">另有 ${ps.length - 1} 个约</div>` : ''
+      pBox.className = 'promise' + (late ? ' late' : '')
+      // 一行放不下：侧栏只有 300px，「（另有 1 个）」会被切掉，所以另起一行
+      pBox.innerHTML = (late
+        ? `该去 <b>${esc(p.place || '那儿')}</b> 了 —— ${esc(p.npc)} 约的`
+        : `<b>${esc(p.clock)}</b> 去${esc(p.place || '那儿')} · ${esc(p.npc)}${left}`) + more
+    }
+
+    const menuBox = $('menu')
+    menuBox.innerHTML = ''
+    for (const d of (L.menu || []).slice(0, 3)) {
+      const b = document.createElement('button')
+      b.textContent = `${d.name} ${d.price}`
+      if (d.price > L.money) b.disabled = true
+      b.title = d.price > L.money ? '钱不够' : `吃这个（${d.price} 块）`
+      b.onclick = async () => { await api('./life', { action: 'eat', dish: d.name }); await load() }
+      menuBox.appendChild(b)
+    }
+  }
+
+  // 对话：她今天跟谁说过什么。最新的在上，一屏差不多就是这一天。
+  // 内容全部来自本地写好的段子和 NPC 那一句回话，不额外调模型。
+  const talks = t.talks || []
+  const tkBox = $('talks')
+  const KIND_TAG = { knock: '来敲门', msg: '发消息', invite: '路上喊她', meet: '如约' }
+  $('talkCnt').textContent = talks.length ? `${talks.length} 段` : ''
+  if (!talks.length) {
+    tkBox.className = 'empty'
+    tkBox.textContent = '还没跟谁说过话'
+  } else {
+    tkBox.className = ''
+    tkBox.innerHTML = talks.slice(0, 24).map(x => {
+      const who = x.npc || ((x.lines || []).filter(l => l.who && l.who !== '她')[0] || {}).who || ''
+      const tag = KIND_TAG[x.kind] || ''
+      const meta = `<div class="meta">${hm(x.at)} · <b>${esc(who)}</b>${tag ? ' · ' + tag : ''}</div>`
+      const lines = (x.lines || []).map(l =>
+        `<div class="ln${l.who === '她' ? ' her' : ''}"><i>${esc(l.who || '')}</i><span>${esc(l.said || '')}</span></div>`
+      ).join('')
+      return `<div class="tk">${meta}${lines}</div>`
+    }).join('')
+  }
+
   // 事件卡
   renderEvent(t)
 
-  // 在场
+  // 在场：只列跟她站在同一个地点的人。
+  // 整片的人都列出来会把侧栏撑爆——她在面馆，不该看见电影院检票的在不在。
   const hereBox = $('here')
-  if (!t.here || !t.here.length) {
+  const sameSpot = (t.here || []).filter(n => n.spotId === t.she.spot)
+  const spotName = (spot && spot.name) || ''
+  const restN = (t.here || []).length - sameSpot.length
+  $('hereTitle').innerHTML = '在场' + (spotName ? ` <span>${esc(spotName)}</span>` : '')
+  if (!sameSpot.length) {
     hereBox.className = 'empty'
-    hereBox.textContent = '这会儿只有她自己'
+    hereBox.textContent = restN ? `这儿没有人，这一片还有 ${restN} 个` : '这会儿只有她自己'
   } else {
     hereBox.className = ''
-    hereBox.innerHTML = t.here.map(n =>
+    hereBox.innerHTML = sameSpot.slice(0, 8).map(n =>
       `<div class="row"><span class="dot" style="background:${esc(n.color)}"></span>` +
       `<span class="n">${esc(n.name)}</span><span class="r">${esc(n.role)} · ${esc(n.spot)}</span>` +
       (n.bond && n.bond !== '陌生' ? `<span class="lv">${esc(n.bond)}</span>` : '') +
       `</div>`
-    ).join('')
+    ).join('') + (sameSpot.length > 8 ? `<div class="empty">还有 ${sameSpot.length - 8} 个</div>` : '')
   }
 
-  // 别处
+  // 这一片：她所在分区的其他地点，有人才列
   const away = $('away')
-  const rows = Object.entries(t.everywhere || {})
-    .filter(([id]) => id !== t.she.scene)
-    .map(([id, list]) => {
-      const name = (t.scenes[id] || {}).name || id
-      const names = list.map(x => x.name).join('、')
-      return `<div class="away"><b>${esc(name)}</b><span>${esc(names) || '没人'}</span></div>`
-    })
+  const scAll = t.scenes[t.she.scene] || { spots: [] }
+  const bySpot = new Map()
+  for (const n of (t.here || [])) {
+    if (n.spotId === t.she.spot) continue
+    bySpot.set(n.spotId, (bySpot.get(n.spotId) || 0) + 1)
+  }
+  const rows = [...bySpot.entries()]
+    .map(([id, n]) => ({ name: ((scAll.spots || []).find(s => s.id === id) || {}).name || id, n }))
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 8)
+    .map(x => `<div class="away"><b>${esc(x.name)}</b><span>${x.n} 人</span></div>`)
   away.className = rows.length ? '' : 'empty'
-  away.innerHTML = rows.join('') || '—'
+  away.innerHTML = rows.join('') || '这一片没别人'
+
+  // 城里的人：登记了多少、现在各片区有多少
+  const crowdBox = $('crowd')
+  if (t.crowd && t.crowd.total) {
+    $('crowdCnt').textContent = `${t.crowd.total} 个 · ${t.crowd.workers} 个店里的`
+    const rows2 = Object.entries(t.crowd.byScene || {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, n]) => {
+        const nm = (t.scenes[id] || {}).name || id
+        const now = ((t.everywhere || {})[id] || []).length
+        return `<div class="crowdrow"><span>${esc(nm)}</span><i>${now}/${n}</i></div>`
+      })
+    crowdBox.className = ''
+    crowdBox.innerHTML = `<div class="crowdgrid">${rows2.join('')}</div>` +
+      `<div style="margin-top:7px"><button id="newCrowd" style="background:#20283a;color:#9fb0cc;border:1px solid #2a3450;border-radius:8px;padding:3px 10px;cursor:pointer;font-size:11px">换一批人</button></div>`
+    const btn = $('newCrowd')
+    if (btn) btn.onclick = async () => {
+      if (!confirm('换一批人？现在这些人的熟络度和聊天记录会一起清掉。')) return
+      btn.disabled = true
+      btn.textContent = '正在生成…'
+      await api('./crowd', { seed: 'seed-' + Date.now().toString(36) })
+      await load()
+    }
+  } else {
+    $('crowdCnt').textContent = ''
+    crowdBox.className = 'empty'
+    crowdBox.textContent = '这座城还没铺人（只有原来那几位街坊）'
+  }
 
   // 熟悉的人（只列到「眼熟」以上的，不然一堆「陌生」看着像 bug）
   const known = (t.bonds || []).filter(b => b.level !== '陌生')
@@ -299,6 +580,8 @@ function render() {
       const cls =
         x.kind === 'ambient' ? ' style="color:#7f8ba3;font-style:italic"' :
         x.kind === 'event' ? ' style="color:#e8b48c"' :
+        x.kind === 'visit' ? ' style="color:#e8c8a0"' :
+        x.kind === 'need' ? ' style="color:#a8c8a8"' :
         x.kind === 'diary' ? ' style="color:#a8b6d0;font-style:italic"' : ''
       return `<div${cls}><span style="color:#6d7a94">${hm(x.at)}</span> ${esc(x.text)}</div>`
     }).join('')
@@ -322,27 +605,121 @@ function renderEvent(t) {
     `</div>`
   bar.querySelectorAll('button').forEach((b) => {
     b.onclick = async () => {
-      await api('./event', { option: b.dataset.opt })
+      // 调试卡只用来看排版，别让它真的写进世界
+      if (!t.event.__dbg) await api('./event', { option: b.dataset.opt })
       await load()
     }
   })
 }
 
-function draw() {
-  if (!state || !view) return
-  const sc = state.scenes[view]
-  if (!sc) return
-  const pal = COLORS[view] || COLORS.home
-  const W = cv.width, H = cv.height
-  const pad = 18 * dpr
-  const w = W - pad * 2, h = H - pad * 2
-  const sx = (x) => pad + (x / 100) * w
-  const sy = (y) => pad + (y / 66) * h
 
-  ctx.clearRect(0, 0, W, H)
+/**
+ * 地点散开。
+ *
+ * 原始坐标是从真实地图上抄的：老街那一片十几个门脸挤在一条巷子里，画到画布上
+ * 名字会叠成一团黑。这里做一次简单的排斥迭代，把它们推开到「看得清」为止。
+ * 结果按画布尺寸缓存，resize 才重算。
+ */
+const layoutCache = new Map()
+function laidOut(id, sc, w, h) {
+  const key = id + '|' + Math.round(w) + '|' + Math.round(h)
+  const hit = layoutCache.get(key)
+  if (hit) return hit
+  const raw = sc.spots.map((s) => ({ id: s.id, name: s.name, x: s.x, y: s.y }))
+  if (!raw.length) return new Map()
+  // 原始坐标常常挤在角落（老街十几个门脸都在一条巷子里），先归一化拉满整张画布，
+  // 再做排斥——不然画出来是一团黑加一大片空白。
+  const xs = raw.map((p) => p.x), ys = raw.map((p) => p.y)
+  const x0 = Math.min(...xs), x1 = Math.max(...xs)
+  const y0 = Math.min(...ys), y1 = Math.max(...ys)
+  const spanX = Math.max(1, x1 - x0), spanY = Math.max(1, y1 - y0)
+  // 横坐标用「排位」而不是原始比例。
+  // 原始地图上老街十一个门脸都挤在一条巷子里（x 都在 8-32），按比例归一化的话
+  // 十一个房子会堆在画布左边三分之一，右边空着——那不是地图，是坐标图。
+  // 排位只保留"谁在谁左边"这个信息，间距交给下面的排斥去调。
+  const orderX = raw.map((_, i) => i).sort((a, b) => raw[a].x - raw[b].x || raw[a].y - raw[b].y)
+  const rankOf = new Array(raw.length)
+  orderX.forEach((idx, r) => { rankOf[idx] = raw.length > 1 ? r / (raw.length - 1) : 0.5 })
+  const orderY = raw.map((_, i) => i).sort((a, b) => raw[a].y - raw[b].y || raw[a].x - raw[b].x)
+  const rankY = new Array(raw.length)
+  orderY.forEach((idx, r) => { rankY[idx] = raw.length > 1 ? r / (raw.length - 1) : 0.5 })
+  const anchor = raw.map((p, i) => ({
+    id: p.id,
+    name: p.name,
+    x: w * (0.09 + 0.82 * rankOf[i]),
+    y: h * (0.13 + 0.76 * rankY[i]),
+  }))
+  const pts = anchor.map((p) => ({ ...p }))
+  // 边距要按地块尺寸留，不然靠边的房子会被画布切掉一半
+  const mx = 46, my = 28
+  const minD = Math.min(118, Math.max(62, Math.sqrt((w * h) / Math.max(1, pts.length)) * 0.70))
+  for (let it = 0; it < 420; it++) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const a = pts[i], b = pts[j]
+        let dx = b.x - a.x, dy = b.y - a.y
+        let d = Math.hypot(dx, dy)
+        if (d < 0.01) { dx = (i - j) || 1; dy = 0.6; d = Math.hypot(dx, dy) }
+        if (d < minD) {
+          const push = ((minD - d) / d) * 0.58
+          a.x -= dx * push; a.y -= dy * push
+          b.x += dx * push; b.y += dy * push
+        }
+      }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]
+      // 往原位轻轻拉一把：光靠排斥会把点全挤到角落，城市的地理关系就丢了
+      // 只留一点点，够防止整簇被挤到角落就行。权重给大了，城市的地理会赢过可读性，
+      // 结果是一半房子挤在左边、右边空着——那是"坐标图"，不是地图。
+      p.x += (anchor[i].x - p.x) * 0.008
+      p.y += (anchor[i].y - p.y) * 0.008
+      p.x = Math.max(mx, Math.min(w - mx, p.x))
+      p.y = Math.max(my, Math.min(h - my, p.y))
+    }
+  }
+  const m = new Map(pts.map((p) => [p.id, p]))
+  layoutCache.set(key, m)
+  return m
+}
 
+
+// ---------------------------------------------------------------- 地图底图
+/**
+ * 地点按业态分类。地图上不同类画不同颜色的地块——一眼能看出"这条街是吃的"。
+ * 判断只靠名字和 tags，不引入新数据：城市数据里已经有这两样了。
+ */
+const KIND_STYLE = {
+  eat:  { fill: 'rgba(178,112,66,.86)',  top: 'rgba(214,152,98,.90)',  edge: 'rgba(246,196,146,.85)' },
+  shop: { fill: 'rgba(150,126,64,.82)',  top: 'rgba(184,158,88,.86)',  edge: 'rgba(228,206,146,.80)' },
+  stay: { fill: 'rgba(62,120,84,.82)',   top: 'rgba(88,152,110,.86)',  edge: 'rgba(150,208,170,.78)' },
+  work: { fill: 'rgba(74,94,136,.82)',   top: 'rgba(102,126,172,.86)', edge: 'rgba(160,182,224,.75)' },
+  home: { fill: 'rgba(104,78,126,.82)',  top: 'rgba(136,106,160,.86)', edge: 'rgba(198,170,224,.75)' },
+}
+
+function kindOf(spot) {
+  const t = spot.name + ' ' + (spot.tags || []).join(' ')
+  if (/吃饭|面馆|米粉|包子|火锅|烧烤|麻辣烫|小吃|食堂|奶茶|咖啡|汉堡|粥|卤|早点|菜市场|早市/.test(t)) return 'eat'
+  if (/超市|小卖部|便利店|药|彩票|花坊|鲜花|服装|汉服|家居|旧书|渔具|宠物|车行|修车|回收|市场|商店/.test(t)) return 'shop'
+  if (/工地|驾校|旅馆|信用社|浴池|电影院|棋牌|健身房|水文站|收容所|兽医/.test(t)) return 'work'
+  if (spot.kind === 'area' || spot.kind === 'room') return 'home'
+  return 'stay'
+}
+
+/** 稳定的伪随机：同一个分区每次画出来的城市肌理一样，不会闪 */
+function seeded(seed) {
+  let s = 0
+  for (let i = 0; i < seed.length; i++) s = (s * 31 + seed.charCodeAt(i)) % 2147483647
+  if (s <= 0) s += 2147483000
+  return () => { s = (s * 16807) % 2147483647; return s / 2147483647 }
+}
+
+/**
+ * 底图：地面 → 城市肌理（一片片淡色屋顶）→ 主路 → 绿地/水面。
+ * 全部是画出来的，不加载任何图片资源：换一座城，底图跟着数据变。
+ */
+function drawGround(sceneId, pal, pad, w, h, r, night) {
   // 地面
-  const r = 14 * dpr
   ctx.beginPath()
   ctx.moveTo(pad + r, pad)
   ctx.arcTo(pad + w, pad, pad + w, pad + h, r)
@@ -352,9 +729,122 @@ function draw() {
   ctx.closePath()
   ctx.fillStyle = pal.floor
   ctx.fill()
+
+  ctx.save()
+  ctx.clip()
+
+  // 城市肌理：一片片屋顶，密度按分区不同
+  // 屋顶群：这些是没有名字的房子，只为了让地面像一座城，不像一块空地。
+  // 密度按分区给：山里稀，街上密。
+  const rnd = seeded(sceneId + '|tiles')
+  const tiles = sceneId === 'mountain' ? 34 : sceneId === 'park' ? 26 : sceneId === 'river' ? 40 : 96
+  for (let i = 0; i < tiles; i++) {
+    const bw = (14 + rnd() * 42) * dpr
+    const bh = (11 + rnd() * 30) * dpr
+    const x = pad + rnd() * (w - bw)
+    const y = pad + rnd() * (h - bh)
+    ctx.beginPath()
+    ctx.roundRect(x, y, bw, bh, 2.5 * dpr)
+    ctx.fillStyle = `rgba(0,0,0,${0.10 + rnd() * 0.14})`
+    ctx.fill()
+    ctx.strokeStyle = `rgba(255,255,255,${0.025 + rnd() * 0.035})`
+    ctx.lineWidth = 1 * dpr
+    ctx.stroke()
+  }
+
+  // 绿地：公园与山体铺几片草
+  if (sceneId === 'park' || sceneId === 'mountain') {
+    const g = seeded(sceneId + '|green')
+    for (let i = 0; i < 7; i++) {
+      const cx = pad + g() * w
+      const cy = pad + g() * h
+      const rx = (40 + g() * 90) * dpr
+      const ry = (26 + g() * 52) * dpr
+      ctx.beginPath()
+      ctx.ellipse(cx, cy, rx, ry, g() * 0.6, 0, Math.PI * 2)
+      ctx.fillStyle = sceneId === 'mountain' ? 'rgba(92,140,110,.16)' : 'rgba(110,170,130,.15)'
+      ctx.fill()
+    }
+  }
+
+  // 江堤：一条水带从画布斜穿过去，画几道波纹
+  if (sceneId === 'river') {
+    const wy1 = pad + h * 0.62
+    const wy2 = pad + h * 0.92
+    const grd = ctx.createLinearGradient(0, wy1, 0, wy2)
+    grd.addColorStop(0, 'rgba(90,150,190,.30)')
+    grd.addColorStop(1, 'rgba(60,110,155,.42)')
+    ctx.fillStyle = grd
+    ctx.beginPath()
+    ctx.moveTo(pad, wy1)
+    ctx.quadraticCurveTo(pad + w * 0.35, wy1 - 26 * dpr, pad + w * 0.68, wy1 + 10 * dpr)
+    ctx.quadraticCurveTo(pad + w * 0.88, wy1 + 28 * dpr, pad + w, wy1 + 6 * dpr)
+    ctx.lineTo(pad + w, wy2)
+    ctx.quadraticCurveTo(pad + w * 0.7, wy2 - 10 * dpr, pad + w * 0.42, wy2 + 4 * dpr)
+    ctx.quadraticCurveTo(pad + w * 0.18, wy2 + 16 * dpr, pad, wy2 - 6 * dpr)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(150,205,235,.22)'
+    ctx.lineWidth = 1 * dpr
+    const wr = seeded(sceneId + '|wave')
+    for (let i = 0; i < 6; i++) {
+      const wy = wy1 + 16 * dpr + wr() * (wy2 - wy1 - 24 * dpr)
+      const wx = pad + wr() * w * 0.6
+      ctx.beginPath()
+      ctx.moveTo(wx, wy)
+      ctx.quadraticCurveTo(wx + 18 * dpr, wy - 5 * dpr, wx + 38 * dpr, wy)
+      ctx.stroke()
+    }
+  }
+
+  // 主路：两条宽街把地面切成交叉
+  ctx.strokeStyle = 'rgba(255,255,255,.045)'
+  ctx.lineWidth = 14 * dpr
+  ctx.beginPath()
+  ctx.moveTo(pad, pad + h * 0.42)
+  ctx.lineTo(pad + w, pad + h * 0.58)
+  ctx.stroke()
+  ctx.lineWidth = 10 * dpr
+  ctx.beginPath()
+  ctx.moveTo(pad + w * 0.38, pad)
+  ctx.lineTo(pad + w * 0.54, pad + h)
+  ctx.stroke()
+
+  ctx.restore()
+
+  // 外框
+  ctx.beginPath()
+  ctx.moveTo(pad + r, pad)
+  ctx.arcTo(pad + w, pad, pad + w, pad + h, r)
+  ctx.arcTo(pad + w, pad + h, pad, pad + h, r)
+  ctx.arcTo(pad, pad + h, pad, pad, r)
+  ctx.arcTo(pad, pad, pad + w, pad, r)
+  ctx.closePath()
   ctx.strokeStyle = pal.wall
   ctx.lineWidth = 1.5 * dpr
   ctx.stroke()
+}
+
+function draw() {
+  if (!state || !view) return
+  if (view === '__city') return drawCity()
+  stopCityAnim()
+  const sc = state.scenes[view]
+  if (!sc) return
+  const pal = COLORS[view] || COLORS.home
+  const W = cv.width, H = cv.height
+  const pad = 18 * dpr
+  const w = W - pad * 2, h = H - pad * 2
+  const sx = (x) => pad + (x / 100) * w
+  const sy = (y) => pad + (y / 66) * h
+  const lay = laidOut(view, sc, w, h)
+  const px = (id) => { const p = lay.get(id); return p ? pad + p.x : null }
+  const py = (id) => { const p = lay.get(id); return p ? pad + p.y : null }
+
+  ctx.clearRect(0, 0, W, H)
+  const r = 14 * dpr
+  const hour0 = Number((state.clock || '12:00').split(':')[0])
+  drawGround(view, pal, pad, w, h, r, hour0 >= 20 || hour0 < 6)
 
   // 天黑/雨天给整个场景压一层色
   const hour = Number((state.clock || '12:00').split(':')[0])
@@ -395,52 +885,112 @@ function draw() {
     }
   }
 
-  // 位置点
+  // 地块：一个地点就是一间房子，按业态上色。
+  // 尺寸随密度自适应——挤的时候缩一圈，免得糊成一片。
+  const dense = sc.spots.length > 14 ? 0.84 : 1
+  // 大小不一才像一片建筑：小区大一点，店面小一点，再加一点随机
+  const sizeOf = (spot) => {
+    let n = 0
+    for (let i = 0; i < spot.id.length; i++) n = (n * 31 + spot.id.charCodeAt(i)) % 997
+    const kindK = spot.kind === 'area' ? 1.12 : spot.kind === 'room' ? 0.88 : 1
+    return kindK * (0.9 + (n % 18) / 100)
+  }
+  const sizeMap = new Map(sc.spots.map((sp) => [sp.id, sizeOf(sp)]))
   for (const s of sc.spots) {
-    const x = sx(s.x), y = sy(s.y)
+    const x = px(s.id), y = py(s.id)
+    if (x == null) continue
+    const k = KIND_STYLE[kindOf(s)] || KIND_STYLE.stay
+    const mine = view === state.she.scene && s.id === state.she.spot
+    const kz = sizeOf(s)
+    const bw = 80 * dpr * dense * kz
+    const bh = 46 * dpr * dense * kz
+    const bx = x - bw / 2, by = y - bh / 2
+
+    // 影子：往右下偏一点，房子才有立起来的感觉
+    ctx.fillStyle = 'rgba(0,0,0,.26)'
     ctx.beginPath()
-    ctx.arc(x, y, 2.6 * dpr, 0, Math.PI * 2)
-    ctx.fillStyle = '#5b6880'
+    ctx.roundRect(bx + 2 * dpr, by + 3 * dpr, bw, bh, 5 * dpr)
     ctx.fill()
-    ctx.fillStyle = '#8b97b0'
-    ctx.font = `${10 * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
+
+    // 房体
+    const grd = ctx.createLinearGradient(bx, by, bx, by + bh)
+    grd.addColorStop(0, k.top)
+    grd.addColorStop(1, k.fill)
+    ctx.beginPath()
+    ctx.roundRect(bx, by, bw, bh, 5 * dpr)
+    ctx.fillStyle = grd
+    ctx.fill()
+    ctx.strokeStyle = mine ? 'rgba(255,212,121,.85)' : k.edge
+    ctx.lineWidth = (mine ? 1.8 : 1) * dpr
+    ctx.stroke()
+
+    // 屋顶上的一道光，模拟受光面
+    ctx.beginPath()
+    ctx.roundRect(bx + 2.5 * dpr, by + 2.5 * dpr, bw - 5 * dpr, bh * 0.3, 3 * dpr)
+    ctx.fillStyle = 'rgba(255,255,255,.055)'
+    ctx.fill()
+
+    // 名字：塞不下就缩字号，不截断
+    let fs = 10 * dense
+    const font = () => `${fs * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
+    ctx.font = font()
+    while (ctx.measureText(s.name).width > bw - 9 * dpr && fs > 7) {
+      fs -= 0.4
+      ctx.font = font()
+    }
+    ctx.fillStyle = mine ? '#ffe9b8' : '#cbd5e6'
     ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    ctx.fillText(s.name, x, y + 5 * dpr)
+    ctx.textBaseline = 'middle'
+    ctx.fillText(s.name, x, y + 1 * dpr)
   }
 
-  // NPC：同一位置的人按排错开，避免名字叠在一起
+  // 人：看哪个分区就画哪个分区的人。
+  // 用 everywhere 而不是 here——看别的分区时也该看见那儿有谁，不然地图永远是空的。
+  const folk = ((state.everywhere || {})[view]) || (view === state.she.scene ? state.here : []) || []
   const groups = new Map()
-  for (const n of (state.here || [])) {
+  for (const n of folk) {
     if (!groups.has(n.spotId)) groups.set(n.spotId, [])
     groups.get(n.spotId).push(n)
   }
   for (const [spotId, list] of groups) {
-    const spot = sc.spots.find(s => s.id === spotId)
-    if (!spot) continue
+    const bx = px(spotId), by = py(spotId)
+    if (bx == null) continue
     const n = list.length
-    const step = (n <= 2 ? 24 : 32) * dpr
-    const startX = sx(spot.x) - ((n - 1) * step) / 2
+    const step = (n <= 2 ? 48 : 30) * dpr
+    const startX = bx - ((n - 1) * step) / 2
+    // 人站在这间房子外面。房子贴着画布上沿的时候挪到下面去，不然名字会被裁掉
+    const spotH = 46 * dpr * dense * (sizeMap.get(spotId) || 1)
+    const topEdge = by - spotH / 2
+    const flip = topEdge - 30 * dpr < pad
     list.forEach((p, i) => {
       const x = startX + i * step
-      const y = sy(spot.y) - 26 * dpr
+      const y = flip ? by + spotH / 2 + 17 * dpr : topEdge - 11 * dpr
       ctx.beginPath()
-      ctx.arc(x, y, 4 * dpr, 0, Math.PI * 2)
+      ctx.arc(x, y, 4.6 * dpr, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(10,14,22,.75)'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(x, y, 3.6 * dpr, 0, Math.PI * 2)
       ctx.fillStyle = p.color || '#8fb8ff'
       ctx.fill()
-      ctx.fillStyle = '#c8d2e6'
-      ctx.font = `${9.5 * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'bottom'
-      ctx.fillText(p.name, x, y - 5 * dpr)
+      // 一个地点挤三个人以上就不标名字了：字会叠成一团，反正侧栏「在场」里有
+      if (n <= 2) {
+        ctx.fillStyle = '#c8d2e6'
+        ctx.font = `${9.5 * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = flip ? 'top' : 'bottom'
+        ctx.fillText(p.name, x, flip ? y + 6 * dpr : y - 5 * dpr)
+      }
     })
   }
 
-  // 她（画在 NPC 下面一层，避免和站在同一位置的人叠住）
-  const sheSpot = sc.spots.find(s => s.id === state.she.spot) || sc.spots[0]
-  if (sheSpot) {
-    const x = sx(sheSpot.x), y = sy(sheSpot.y) - 12 * dpr
-    const g = ctx.createRadialGradient(x, y, 1 * dpr, x, y, 15 * dpr)
+  // 她（画在 NPC 下面一层，避免和站在同一位置的人叠住）。
+  // 只有看的是她所在的分区才画——别处分区看不见她。
+  const sheSpot = view === state.she.scene ? sc.spots.find(s => s.id === state.she.spot) : null
+  if (sheSpot && px(sheSpot.id) != null) {
+    const sheH = 46 * dpr * dense * (sizeMap.get(sheSpot.id) || 1)
+    const x = px(sheSpot.id), y = py(sheSpot.id) + sheH / 2 + 2 * dpr
+    const g = ctx.createRadialGradient(x, y, 1 * dpr, x, y, 14 * dpr)
     g.addColorStop(0, 'rgba(255,212,121,.42)')
     g.addColorStop(1, 'rgba(255,212,121,0)')
     ctx.fillStyle = g
@@ -448,14 +998,14 @@ function draw() {
     ctx.arc(x, y, 15 * dpr, 0, Math.PI * 2)
     ctx.fill()
     ctx.beginPath()
-    ctx.arc(x, y, 5 * dpr, 0, Math.PI * 2)
+    ctx.arc(x, y, 4.2 * dpr, 0, Math.PI * 2)
     ctx.fillStyle = '#ffd479'
     ctx.fill()
     ctx.fillStyle = '#ffe9b8'
-    ctx.font = `bold ${10.5 * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'bottom'
-    ctx.fillText('她', x, y - 7 * dpr)
+    ctx.font = `bold ${10 * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('她', x + 6 * dpr, y + 0.5 * dpr)
   }
 
   // 场景说明放右上角
@@ -468,9 +1018,344 @@ function draw() {
   }
 }
 
+
+/** 城市总览：底图 + 六个片区 + 天气层。片区的点是真的能点进去的 */
+let cityHit = []
+let cityAnim = 0, cityLastFrame = 0
+
+/** 天气画在底图上：阴天降饱和、雨天压暗加雨丝、雪天落白点 */
+function drawSky(kind, W, H) {
+  const t = performance.now() / 1000
+  const wash = (css) => { ctx.fillStyle = css; ctx.fillRect(0, 0, W, H) }
+  // 把颜色抽掉（源图是灰的，于是整张只剩明暗）
+  const desat = (a) => {
+    ctx.save()
+    ctx.globalCompositeOperation = 'saturation'
+    ctx.globalAlpha = a
+    ctx.fillStyle = '#7c8088'
+    ctx.fillRect(0, 0, W, H)
+    ctx.restore()
+  }
+
+  if (kind === 'cloudy' || kind === 'overcast' || kind === 'wind') {
+    desat(kind === 'overcast' ? 0.62 : 0.26)
+    const g = ctx.createLinearGradient(0, 0, 0, H * 0.72)
+    g.addColorStop(0, `rgba(198,206,218,${kind === 'overcast' ? 0.26 : 0.11})`)
+    g.addColorStop(1, 'rgba(198,206,218,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, W, H * 0.72)
+    if (kind === 'overcast') wash('rgba(18,24,34,.16)')
+    if (kind === 'wind') {
+      ctx.strokeStyle = 'rgba(232,241,252,.17)'
+      ctx.lineWidth = 1.7 * dpr
+      ctx.beginPath()
+      for (let i = 0; i < 12; i++) {
+        const a = prand(i * 3.3), b = prand(i * 8.1 + 1.7), sp = 0.7 + prand(i * 5.5) * 0.9
+        const x = ((a * W + t * 470 * sp) % (W + 280)) - 140
+        const y = b * H
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + (54 + prand(i * 9.2) * 48) * dpr, y - 6 * dpr)
+      }
+      ctx.stroke()
+    }
+  }
+
+  if (kind === 'drizzle' || kind === 'rain') {
+    const heavy = kind === 'rain'
+    wash(heavy ? 'rgba(22,36,56,.30)' : 'rgba(44,62,84,.14)')
+    // 地上是湿的：下半截泛一点反光
+    const wet = ctx.createLinearGradient(0, H * 0.5, 0, H)
+    wet.addColorStop(0, 'rgba(132,172,212,0)')
+    wet.addColorStop(1, heavy ? 'rgba(138,180,220,.22)' : 'rgba(138,180,220,.12)')
+    ctx.fillStyle = wet
+    ctx.fillRect(0, H * 0.5, W, H * 0.5)
+
+    // 远的一层：细、短、多，压出雨幕的密度
+    const far = heavy ? 280 : 110
+    ctx.strokeStyle = heavy ? 'rgba(212,232,252,.42)' : 'rgba(212,232,252,.26)'
+    ctx.lineWidth = 1.3 * dpr
+    ctx.beginPath()
+    for (let i = 0; i < far; i++) {
+      const a = prand(i * 3.1), b = prand(i * 7.7 + 1.3), sp = 0.7 + prand(i * 2.3) * 0.7
+      const x = ((a * W + t * 110 * sp) % (W + 90)) - 45
+      const y = ((b * H + t * 900 * sp) % (H + 160)) - 80
+      const len = (heavy ? 19 : 13) * dpr
+      ctx.moveTo(x, y)
+      ctx.lineTo(x - len * 0.24, y + len)
+    }
+    ctx.stroke()
+
+    // 近的一层：粗、长、淡，撑出景深
+    if (heavy) {
+      ctx.strokeStyle = 'rgba(220,238,255,.26)'
+      ctx.lineWidth = 3 * dpr
+      ctx.beginPath()
+      for (let i = 0; i < 34; i++) {
+        const a = prand(i * 11.3 + 5), b = prand(i * 4.9 + 2.2), sp = 1.3 + prand(i * 6.1) * 0.6
+        const x = ((a * W + t * 260 * sp) % (W + 200)) - 100
+        const y = ((b * H + t * 1250 * sp) % (H + 260)) - 130
+        const len = (40 + prand(i * 2.7) * 24) * dpr
+        ctx.moveTo(x, y)
+        ctx.lineTo(x - len * 0.3, y + len)
+      }
+      ctx.stroke()
+    }
+  }
+
+  if (kind === 'snow') {
+    // 下雪的世界得是这个颜色：先抽色，再压一层冷白，最后泛一层灰蓝
+    desat(0.5)
+    wash('rgba(198,216,238,.20)')
+    wash('rgba(92,116,152,.13)')
+    const s = ctx.createLinearGradient(0, H * 0.58, 0, H)
+    s.addColorStop(0, 'rgba(248,251,255,0)')
+    s.addColorStop(1, 'rgba(248,251,255,.40)')
+    ctx.fillStyle = s
+    ctx.fillRect(0, H * 0.58, W, H * 0.42)
+
+    // 远的：小、暗、慢
+    for (let i = 0; i < 150; i++) {
+      const a = prand(i * 5.3), b = prand(i * 9.1 + 2.7)
+      const r0 = (0.8 + prand(i * 4.4) * 1.2) * dpr
+      const sp = 0.2 + prand(i * 6.6) * 0.5
+      const x = ((a * W + Math.sin(t * 0.5 + i * 1.7) * 12 * dpr + t * 16 * sp) % (W + 40)) - 20
+      const y = ((b * H + t * 55 * sp) % (H + 40)) - 20
+      ctx.beginPath()
+      ctx.arc(x, y, r0, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(255,255,255,${0.34 + prand(i * 8.8) * 0.34})`
+      ctx.fill()
+    }
+    // 近的：大、亮、快，雪花才像在飘不是贴了纸片
+    for (let i = 0; i < 26; i++) {
+      const a = prand(i * 13.7 + 6), b = prand(i * 3.9 + 8.4)
+      const r0 = (2.2 + prand(i * 7.3) * 2.1) * dpr
+      const sp = 0.7 + prand(i * 5.1) * 0.7
+      const x = ((a * W + Math.sin(t * 0.8 + i * 2.3) * 22 * dpr + t * 34 * sp) % (W + 80)) - 40
+      const y = ((b * H + t * 130 * sp) % (H + 80)) - 40
+      ctx.beginPath()
+      ctx.arc(x, y, r0, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(255,255,255,${0.5 + prand(i * 2.2) * 0.36})`
+      ctx.fill()
+    }
+  }
+}
+
+/** 会动的天气才值得开动画帧；不动的就画一次 */
+function ensureCityAnim() {
+  if (cityAnim | 0) return
+  const kind = (state.weather && state.weather.kind) || 'clear'
+  if (kind !== 'rain' && kind !== 'drizzle' && kind !== 'snow' && kind !== 'wind') return
+  cityAnim = requestAnimationFrame(cityFrame)
+}
+function cityFrame(ts) {
+  cityAnim = 0
+  if (view !== '__city' || !state) return
+  if (ts - cityLastFrame > 45) { cityLastFrame = ts; drawCity() }
+  cityAnim = requestAnimationFrame(cityFrame)
+}
+function stopCityAnim() {
+  if (cityAnim) { cancelAnimationFrame(cityAnim); cityAnim = 0 }
+}
+
+function drawCity() {
+  const W = cv.width, H = cv.height
+  const FONT = (n, bold) => `${bold ? 'bold ' : ''}${n * dpr}px -apple-system, "Microsoft YaHei", sans-serif`
+  const hour = Number((state.clock || '12:00').split(':')[0])
+  const key = artKeyOf(hour)
+  const img = artImg(key)
+
+  ctx.clearRect(0, 0, W, H)
+
+  // 底图等比铺满，多出来的裁掉（比例不对也不会拉歪）
+  const s = Math.max(W / ART_W, H / ART_H)
+  const dw = ART_W * s, dh = ART_H * s
+  const ox = (W - dw) / 2, oy = (H - dh) / 2
+  if (artAlive(img)) {
+    ctx.drawImage(img, ox, oy, dw, dh)
+  } else {
+    const bg = ctx.createLinearGradient(0, 0, 0, H)
+    const n = key === 'night'
+    bg.addColorStop(0, n ? '#0c1018' : key === 'dusk' ? '#241a22' : '#131822')
+    bg.addColorStop(1, n ? '#090c12' : key === 'dusk' ? '#161219' : '#0f131c')
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, W, H)
+  }
+
+  // 上下压一层，字才压得住
+  const shade = ctx.createLinearGradient(0, 0, 0, H)
+  shade.addColorStop(0, 'rgba(6,9,16,.34)')
+  shade.addColorStop(0.26, 'rgba(6,9,16,0)')
+  shade.addColorStop(0.74, 'rgba(6,9,16,0)')
+  shade.addColorStop(1, 'rgba(6,9,16,.55)')
+  ctx.fillStyle = shade
+  ctx.fillRect(0, 0, W, H)
+
+  const kind = (state.weather && state.weather.kind) || 'clear'
+  drawSky(kind, W, H)
+
+  const walks = (state.city && state.city.walks) || []
+  const minutesOf = (a, b) => {
+    const hit = walks.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a))
+    return hit ? Number(hit.minutes) || 0 : 0
+  }
+  // 地图坐标 → 画布坐标（跟底图同一套缩放，点位才咬得住）
+  const mx = (x) => ox + (x / 100) * dw
+  const my = (y) => oy + (y / 100) * dh
+  const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+
+  // 片区：一块牌子——名字、这会儿几个人、离家几分钟
+  cityHit = []
+  const centers = {}
+  const pw = Math.min(108 * dpr, W * 0.33)
+  const ph = 46 * dpr
+  for (const [id, pos] of Object.entries(ART_POS)) {
+    const sc = state.scenes[id]
+    if (!sc) continue
+    const mine = state.she.scene === id
+    const n = (((state.everywhere || {})[id]) || []).length
+    const mins = id === 'home' ? 0 : minutesOf('home', id)
+    const tx = mx(pos[0]), ty = my(pos[1])
+    const cx = cl(tx, pw / 2 + 12 * dpr, W - pw / 2 - 12 * dpr)
+    const cy = cl(ty, ph / 2 + 14 * dpr, H - ph / 2 - 46 * dpr)
+    centers[id] = [cx, cy]
+
+    // 牌子被裁到边上时，留一根细线牵回它本来的位置
+    if (Math.abs(cx - tx) > 3 * dpr || Math.abs(cy - ty) > 3 * dpr) {
+      ctx.beginPath()
+      ctx.moveTo(tx, ty)
+      ctx.lineTo(cx, cy)
+      ctx.strokeStyle = 'rgba(255,255,255,.30)'
+      ctx.lineWidth = 1 * dpr
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(tx, ty, 2.6 * dpr, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255,255,255,.6)'
+      ctx.fill()
+    }
+
+    if (mine) {
+      const halo = ctx.createRadialGradient(cx, cy, 4 * dpr, cx, cy, pw * 0.95)
+      halo.addColorStop(0, 'rgba(255,212,121,.30)')
+      halo.addColorStop(1, 'rgba(255,212,121,0)')
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(cx, cy, pw * 0.95, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,.5)'
+    ctx.shadowBlur = 12 * dpr
+    ctx.shadowOffsetY = 2 * dpr
+    ctx.beginPath()
+    ctx.roundRect(cx - pw / 2, cy - ph / 2, pw, ph, 12 * dpr)
+    ctx.fillStyle = mine ? 'rgba(255,228,166,.96)' : 'rgba(10,15,24,.78)'
+    ctx.fill()
+    ctx.restore()
+
+    ctx.beginPath()
+    ctx.roundRect(cx - pw / 2, cy - ph / 2, pw, ph, 12 * dpr)
+    ctx.strokeStyle = mine ? 'rgba(255,242,205,.95)' : 'rgba(196,214,240,.34)'
+    ctx.lineWidth = (mine ? 2 : 1) * dpr
+    ctx.stroke()
+
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = mine ? '#2a1c05' : '#eef3fc'
+    ctx.font = FONT(12.5, true)
+    ctx.fillText(sc.name, cx, cy - 8 * dpr)
+
+    const sub = [n ? `${n} 人` : '没人', mins ? `${mins} 分钟` : '这儿'].join(' · ')
+    ctx.fillStyle = mine ? 'rgba(74,52,14,.86)' : 'rgba(176,192,218,.95)'
+    ctx.font = FONT(9.5)
+    ctx.fillText(sub, cx, cy + 9 * dpr)
+
+    cityHit.push({ id, x: cx, y: cy, r: Math.max(pw, ph) / 2 + 8 * dpr })
+  }
+
+  // 路上：她正在走就拉一条虚线
+  // 剩余分钟数只有快照顶层的 trip（tripInfo 结果）里有，she.trip 是原始行程、没有 left
+  const trip = state.trip
+  if (trip && centers[trip.from] && centers[trip.to]) {
+    const a = centers[trip.from], b = centers[trip.to]
+    ctx.beginPath()
+    ctx.setLineDash([7 * dpr, 6 * dpr])
+    ctx.moveTo(a[0], a[1])
+    ctx.lineTo(b[0], b[1])
+    ctx.strokeStyle = 'rgba(255,212,121,.85)'
+    ctx.lineWidth = 2.2 * dpr
+    ctx.stroke()
+    ctx.setLineDash([])
+    const left = Number(trip.left) || 0
+    const lx = (a[0] + b[0]) / 2, ly = (a[1] + b[1]) / 2 - 28 * dpr
+    const label = `还有 ${left} 分钟`
+    ctx.font = FONT(10)
+    const lw = ctx.measureText(label).width + 18 * dpr
+    ctx.beginPath()
+    ctx.roundRect(lx - lw / 2, ly - 11 * dpr, lw, 22 * dpr, 11 * dpr)
+    ctx.fillStyle = 'rgba(12,16,24,.9)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,212,121,.5)'
+    ctx.lineWidth = 1 * dpr
+    ctx.stroke()
+    ctx.fillStyle = '#ffdf9e'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, lx, ly)
+  }
+
+  // 左下角：这是哪座城、什么天
+  const wn = (state.weather && state.weather.name) || ''
+  const wt = state.weather ? state.weather.temp : null
+  const tag = [state.city && state.city.name, wn && (wt === 0 || wt ? `${wn} ${wt}°` : wn)].filter(Boolean).join(' · ')
+  if (tag) {
+    ctx.font = FONT(11.5, true)
+    const tw = ctx.measureText(tag).width + 22 * dpr
+    ctx.beginPath()
+    ctx.roundRect(14 * dpr, 14 * dpr, tw, 23 * dpr, 12 * dpr)
+    ctx.fillStyle = 'rgba(8,12,20,.55)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(200,216,240,.22)'
+    ctx.lineWidth = 1 * dpr
+    ctx.stroke()
+    ctx.fillStyle = '#dce6f6'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(tag, 25 * dpr, 26 * dpr)
+  }
+
+  // 右下角：门牌。底图右下角有生成器的水印，压一层暗角顺手盖掉
+  const scrim = ctx.createRadialGradient(W - 30 * dpr, H - 24 * dpr, 0, W - 30 * dpr, H - 24 * dpr, 310 * dpr)
+  scrim.addColorStop(0, 'rgba(5,8,14,.94)')
+  scrim.addColorStop(0.55, 'rgba(5,8,14,.55)')
+  scrim.addColorStop(1, 'rgba(5,8,14,0)')
+  ctx.fillStyle = scrim
+  ctx.fillRect(W - 380 * dpr, H - 210 * dpr, 380 * dpr, 210 * dpr)
+  if (state.city && state.city.address) {
+    ctx.fillStyle = 'rgba(232,241,253,.95)'
+    ctx.font = FONT(10)
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(`家：${state.city.address}`, W - 14 * dpr, H - 22 * dpr)
+  }
+
+  ensureCityAnim()
+}
+
 // 点位置 → 把她挪过去（在看别的场景时，第一下是把她叫过去）
 cv.addEventListener('click', async (e) => {
   if (!state || !view) return
+  const rect0 = cv.getBoundingClientRect()
+  const px = (e.clientX - rect0.left) / rect0.width * cv.width
+  const py = (e.clientY - rect0.top) / rect0.height * cv.height
+
+  // 城市图：点哪个片区就进去看
+  if (view === '__city') {
+    const hit = cityHit.find((n) => (n.x - px) ** 2 + (n.y - py) ** 2 < n.r * n.r)
+    if (hit) { view = hit.id; render(); draw() }
+    return
+  }
+
   if (view !== state.she.scene) {
     await api('./go', { scene: view })
     await load()
@@ -481,9 +1366,12 @@ cv.addEventListener('click', async (e) => {
   const cy = (e.clientY - rect.top) / rect.height * cv.height
   const pad = 18 * dpr, w = cv.width - pad * 2, h = cv.height - pad * 2
   const sc = state.scenes[view]
+  const lay = laidOut(view, sc, w, h)
   let best = null, bestD = 1e9
   for (const s of sc.spots) {
-    const x = pad + (s.x / 100) * w, y = pad + (s.y / 66) * h
+    const p = lay.get(s.id)
+    if (!p) continue
+    const x = pad + p.x, y = pad + p.y
     const d = (x - cx) ** 2 + (y - cy) ** 2
     if (d < bestD) { bestD = d; best = s }
   }
@@ -492,6 +1380,38 @@ cv.addEventListener('click', async (e) => {
     await load()
   }
 })
+
+// 顶部工具栏：写日记 + 手动刷新。自动刷新每 10 秒一次，点刷新可以立刻看新状态。
+const btnDiary = $('btn-diary')
+const btnRefresh = $('btn-refresh')
+let diaryBusy = false
+btnDiary.onclick = async () => {
+  if (diaryBusy) return
+  diaryBusy = true
+  btnDiary.disabled = true
+  btnDiary.textContent = '写着…'
+  try {
+    const r = await api('./diary', {})
+    btnDiary.textContent = r && r.ok ? '写好啦' : '没写成'
+    if (r && r.ok) await load()
+  } catch (e) {
+    btnDiary.textContent = '没写成'
+  } finally {
+    diaryBusy = false
+    btnDiary.disabled = false
+    setTimeout(() => { btnDiary.textContent = '写一篇日记' }, 1800)
+  }
+}
+btnRefresh.onclick = async () => {
+  btnRefresh.disabled = true
+  btnRefresh.textContent = '读着…'
+  try {
+    await load()
+  } finally {
+    btnRefresh.disabled = false
+    btnRefresh.textContent = '刷新'
+  }
+}
 
 window.addEventListener('resize', fit)
 fit()

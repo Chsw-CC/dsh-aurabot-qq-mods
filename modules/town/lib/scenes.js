@@ -1,101 +1,97 @@
 /**
- * 三个场景的地图数据。
- * 坐标是 0-100 的归一化格子，画布按比例缩放，跟屏幕大小无关。
- * props 里的东西只负责「长什么样」，不参与逻辑；spots 才是她能站的地方。
+ * 场景视图。
  *
- * 设定要点（改动前先看）：
- * - 家 = 她和主人一起住的地方。客厅、厨房、阳台是共用的；她有自己的房间（private: true）。
- * - 家里没有别的家人。这条要跟 world.js 的 rule 一致，别偷偷加人。
- * - 公园是邻居聚集地，位置要多，否则人多挤在一处。
- * - 学校只上半天（8:00-12:00），位置够用就行，不用铺太满。
+ * SCENES 是一个**可变对象**：模块启动时按城市数据填一遍（applyCity），
+ * 城市数据来自包内自带的 data/city.json（蓝汐小镇）。所有调用方（world / npcs / residents / 自检）
+ * 都持有同一个引用，所以填一次就够，不用改任何 import。
+ *
+ * 每个 spot 的 kind：
+ *   room  家里的一间（画在室内平面图）
+ *   place 城里的一个地方（画在分区图）
+ *   area  小区
  */
 
-export const SCENES = {
-  home: {
-    name: '家',
-    size: { w: 100, h: 66 },
-    note: '你和主人一起住的地方',
-    spots: [
-      {
-        id: 'room',
-        name: '自己的房间',
-        x: 74, y: 42,
-        private: true,
-        desc: '床、一张堆着东西的书桌、书架、飘窗，飘窗上有个旧靠垫。门上贴着一张便签',
-      },
-      { id: 'living', name: '客厅', x: 26, y: 40, desc: '沙发、茶几、电视。沙发上有一条毯子，是主人的' },
-      { id: 'kitchen', name: '厨房', x: 76, y: 14, desc: '灶台、水槽、冰箱。冰箱上贴着便签和一张超市小票' },
-      { id: 'balcony', name: '阳台', x: 14, y: 12, desc: '晾着的衣服、几盆绿萝，能看见楼下的树和一小块天' },
-    ],
-    props: [
-      { t: 'rect', x: 5, y: 5, w: 22, h: 13, label: '阳台' },
-      { t: 'rect', x: 62, y: 5, w: 32, h: 18, label: '厨房' },
-      { t: 'rect', x: 8, y: 26, w: 46, h: 30, label: '客厅' },
-      { t: 'rect', x: 12, y: 42, w: 16, h: 8, label: '沙发' },
-      { t: 'rect', x: 33, y: 44, w: 11, h: 6, label: '茶几' },
-      { t: 'rect', x: 58, y: 26, w: 38, h: 34, label: '她的房间', accent: true },
-      { t: 'rect', x: 62, y: 30, w: 13, h: 9, label: '床' },
-      { t: 'rect', x: 84, y: 30, w: 9, h: 10, label: '书桌' },
-      { t: 'rect', x: 63, y: 48, w: 20, h: 4, label: '书架' },
-      { t: 'rect', x: 78, y: 30, w: 5, h: 5, label: '飘窗' },
-    ],
-  },
-  park: {
-    name: '公园',
-    size: { w: 100, h: 66 },
-    spots: [
-      { id: 'lawn', name: '草坪', x: 22, y: 34, desc: '一片草地，边上开着蒲公英。有人在这儿遛狗、打羽毛球' },
-      { id: 'bench', name: '长椅', x: 42, y: 44, desc: '几排旧木长椅，背后是一棵很大的老槐树。夏天最凉快的地方' },
-      { id: 'lake', name: '湖边', x: 76, y: 40, desc: '小湖，水面有鸭子和倒影。栏杆边总是有人喂鱼' },
-      { id: 'garden', name: '花坛', x: 44, y: 14, desc: '一排月季，插着「请勿采摘」的小牌子。有人天天来浇花' },
-      { id: 'slide', name: '儿童区', x: 14, y: 16, desc: '铁滑梯、两个秋千、一个沙坑。放学时间全是小孩' },
-      { id: 'plaza', name: '小广场', x: 62, y: 56, desc: '一块水泥空地，晚上有人在这儿跳舞，早上有人打太极' },
-      { id: 'pavilion', name: '凉亭', x: 72, y: 14, desc: '六角凉亭，石桌上刻着棋盘，常年摆着两副棋子' },
-    ],
-    props: [
-      { t: 'rect', x: 6, y: 8, w: 20, h: 16, label: '儿童区' },
-      { t: 'rect', x: 38, y: 8, w: 18, h: 10, label: '花坛' },
-      { t: 'rect', x: 62, y: 8, w: 20, h: 12, label: '凉亭' },
-      { t: 'circle', x: 46, y: 40, r: 5, label: '槐树' },
-      { t: 'rect', x: 34, y: 42, w: 16, h: 5, label: '长椅' },
-      { t: 'circle', x: 80, y: 38, r: 11, label: '湖' },
-      { t: 'rect', x: 52, y: 52, w: 24, h: 10, label: '小广场' },
-      { t: 'circle', x: 24, y: 30, r: 7, label: '' },
-      { t: 'circle', x: 12, y: 44, r: 5, label: '' },
-    ],
-  },
-  school: {
-    name: '学校',
-    size: { w: 100, h: 66 },
-    note: '只在上午来，12 点就放学',
-    spots: [
-      { id: 'classroom', name: '教室', x: 26, y: 24, desc: '黑板、三十张桌子、窗台上摆着几盆多肉' },
-      { id: 'corridor', name: '走廊', x: 50, y: 42, desc: '贴满手抄报的走廊，窗户能看见操场' },
-      { id: 'playground', name: '操场', x: 24, y: 52, desc: '红色的塑胶跑道，中间是草坪。课间十分钟这里最吵' },
-      { id: 'library', name: '图书馆', x: 76, y: 24, desc: '安静，只有翻书声和空调的嗡嗡声' },
-    ],
-    props: [
-      { t: 'rect', x: 10, y: 12, w: 32, h: 18, label: '教室' },
-      { t: 'rect', x: 32, y: 38, w: 36, h: 6, label: '走廊' },
-      { t: 'rect', x: 10, y: 48, w: 30, h: 12, label: '操场' },
-      { t: 'rect', x: 64, y: 12, w: 28, h: 20, label: '图书馆' },
-    ],
-  },
+import { fileURLToPath } from 'node:url'
+
+import { loadCity } from './city.js'
+
+export const SCENES = {}
+
+/** 当前生效的城市数据（walks、home、name 在里面） */
+let ACTIVE = null
+
+export function activeCity() {
+  return ACTIVE
 }
 
-/** 名字 → 场景 id 的松散匹配，方便她/主人说「回家」「去公园」 */
+/** 用一份城市数据填满 SCENES（幂等：先清空再填）。必须给一份有效城市 */
+export function applyCity(city) {
+  if (!city || !city.scenes) throw new Error('蓝汐小镇：applyCity 需要一份有效城市数据')
+  const src = city
+  ACTIVE = src
+  for (const key of Object.keys(SCENES)) delete SCENES[key]
+  for (const [id, sc] of Object.entries(src.scenes)) {
+    SCENES[id] = {
+      name: sc.name,
+      note: sc.note || '',
+      rooms: sc.rooms || sc.spots.filter((p) => p.kind === 'room'),
+      spots: sc.spots || [],
+      props: [],
+    }
+  }
+  return src
+}
+
+/** 模块加载即用包内城市初始化；蓝汐小镇是唯一正式城市 */
+function bundledCity() {
+  const dir = fileURLToPath(new URL('../data', import.meta.url))
+  const city = loadCity(dir)
+  if (!city || city.error) throw new Error('蓝汐小镇：包内城市数据不可用 —— ' + (city && city.error || '读不到'))
+  return city
+}
+applyCity(bundledCity())
+
+/** 名字 → 场景 id 的松散匹配，方便她/主人说「回家」「去老街」 */
 export const SCENE_ALIAS = {
-  home: ['家', '回家', '家里', '屋', '房子', '房间', 'home', 'house'],
-  park: ['公园', '园子', 'park', '外面', '散步'],
-  school: ['学校', '校', '上课', 'school', '教室'],
+  home: ['家', '回家', '家里', '屋', '房子', '房间', '小区', '松园', 'home', 'house'],
+  park: ['公园', '园子', 'park', '外面', '散步', '河滨'],
+  school: ['学校', '校', '上课', 'school', '教室', '学院', '大学'],
+  street: ['老街', '街', '市集', '夜市', 'street', '老城', '商店'],
+  river: ['江', '江堤', '河边', '堤', '码头', 'river', '水边'],
+  mountain: ['山', '北山', '爬山', '庙', 'mountain', '登山'],
+  amusement: ['游乐园', '乐园', '游乐场', 'amusement', '摩天轮', '过山车', '旋转木马'],
 }
 
 export function findScene(text) {
   const t = String(text || '').trim().toLowerCase()
   if (!t) return null
   if (SCENES[t]) return t
+  // 先按名字精确匹配（「老街」这种两字的容易被 includes 抢走）
+  for (const [id, sc] of Object.entries(SCENES)) {
+    if (sc.name === t) return id
+  }
   for (const [id, words] of Object.entries(SCENE_ALIAS)) {
-    if (words.some((w) => t === w.toLowerCase() || t.includes(w))) return id
+    if (!SCENES[id]) continue
+    if (words.some((w) => t === w.toLowerCase())) return id
+  }
+  for (const [id, words] of Object.entries(SCENE_ALIAS)) {
+    if (!SCENES[id]) continue
+    if (words.some((w) => t.includes(w))) return id
+  }
+  return null
+}
+
+/** 在所有场景里找一个位置（跨分区找，用于「去菜市场」这种不说分区的说法） */
+export function findSpotAnywhere(text) {
+  const t = String(text || '').trim()
+  if (!t) return null
+  for (const [sceneId, sc] of Object.entries(SCENES)) {
+    const hit = sc.spots.find((p) => p.id === t || p.name === t)
+    if (hit) return { scene: sceneId, spot: hit }
+  }
+  for (const [sceneId, sc] of Object.entries(SCENES)) {
+    const hit = sc.spots.find((p) => t.includes(p.name) || p.name.includes(t))
+    if (hit) return { scene: sceneId, spot: hit }
   }
   return null
 }
@@ -116,9 +112,26 @@ export function spotOf(scene, spotId) {
   return s.spots.find((p) => p.id === spotId) || s.spots[0] || null
 }
 
+/** 这个位置是不是家里的一间 */
+export function isRoom(scene, spotId) {
+  const s = SCENES[scene]
+  if (!s) return false
+  const p = s.spots.find((x) => x.id === spotId)
+  return Boolean(p && p.kind === 'room')
+}
+
+/** 场景里「外面」的位置（不含家里的房间） */
+export function placesOf(scene) {
+  const s = SCENES[scene]
+  if (!s) return []
+  return s.spots.filter((p) => p.kind !== 'room')
+}
+
 /** 全场景的位置清单，给她的工具报错时用 */
-export function spotList(scene) {
+export function spotList(scene, max = 20) {
   const s = SCENES[scene]
   if (!s) return ''
-  return s.spots.map((p) => `${p.id}（${p.name}）`).join('、')
+  const list = placesOf(scene)
+  const head = list.slice(0, max).map((p) => `${p.id}（${p.name}）`).join('、')
+  return list.length > max ? `${head} 等 ${list.length} 个` : head
 }

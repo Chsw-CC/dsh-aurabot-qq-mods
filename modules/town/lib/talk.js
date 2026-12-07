@@ -11,10 +11,12 @@
  */
 
 import { bondLine } from './bond.js'
+import { askWithModel } from './model.js'
 
 const CACHE_TTL = 5 * 60 * 1000
 const REPLY_MAX = 140
 const ASK_TIMEOUT = 18_000
+const ISOLATED_TIMEOUT = 16_000
 
 const cache = new Map() // `${npcId}|${said}` → { at, reply }
 
@@ -29,13 +31,34 @@ const RULES = [
 /** 她现在在哪儿、旁边有谁、什么时间——给 NPC 的现场感 */
 function sceneBrief(ctx) {
   const bits = []
-  bits.push(`现在是${ctx.weekday}${ctx.part}${ctx.clock}，你在${ctx.sceneName}${ctx.spotName ? '·' + ctx.spotName : ''}。`)
-  if (ctx.nearby && ctx.nearby.length) {
-    // 写「这会儿在公园的还有」而不是「旁边还有」——后者会让模型以为大家站在一起
-    bits.push(`这会儿在${ctx.sceneName}的还有：${ctx.nearby.join('、')}。`)
+  if (ctx.remote) {
+    // 打电话/发消息：她不在现场，别让 NPC 以为对方就站在旁边
+    bits.push(`现在是${ctx.weekday}${ctx.part}${ctx.clock}。她不在你身边，是打电话/发消息联系你。`)
+  } else {
+    bits.push(`现在是${ctx.weekday}${ctx.part}${ctx.clock}，你在${ctx.sceneName}${ctx.spotName ? '·' + ctx.spotName : ''}。`)
+    if (ctx.nearby && ctx.nearby.length) {
+      // 写「这会儿在公园的还有」而不是「旁边还有」——后者会让模型以为大家站在一起
+      bits.push(`这会儿在${ctx.sceneName}的还有：${ctx.nearby.join('、')}。`)
+    }
   }
   if (ctx.weather) bits.push(ctx.weather)
   return bits.join('')
+}
+
+/** 同一句话，当面说和电话里说，给 NPC 的写法不同 */
+function contactLine(said, ctx, npc) {
+  if (ctx.remote) {
+    if (npc && npc.animal) return '她传来一阵动静，像是在喊你。'
+    return saidText(said) ? `她打电话来，说：「${saidText(said)}」` : '她打电话来，没说话。'
+  }
+  if (npc && npc.animal) {
+    return `她走过来，在离你一步远的地方停下${saidText(said) ? '，说了句「' + saidText(said) + '」' : '，没说话'}。`
+  }
+  return saidText(said) ? `她说：「${saidText(said)}」` : '她走过来，站在你旁边，没说话。'
+}
+
+function saidText(said) {
+  return String(said || '').trim()
 }
 
 export function buildSystem(npc, ctx) {
@@ -52,6 +75,12 @@ export function buildSystem(npc, ctx) {
   lines.push('跟你说话的是个住在这个小区的姑娘，话不多，你不用追着问她的私事。')
   if (ctx.history && ctx.history.length) {
     lines.push('你们之前聊过：' + ctx.history.join(' / '))
+  }
+  if (ctx.plan) {
+    // 主动约人：对方得知道自己答应的是什么，而且必须给个准话——
+    // 含糊的「再说吧」会被工具当成答应，然后世界就凭空多出一场没影的见面。
+    lines.push(`她这次是认真在约你：${ctx.plan.at} 在${ctx.plan.place}${ctx.plan.what ? ctx.plan.what : '见面'}。`)
+    lines.push('这是真的邀约。答应就明说「好／行／去」，不方便就直说为什么，一句到两句话给个准话，别说「再说吧」这种模棱两可的。')
   }
   lines.push('')
   lines.push(RULES.join('\n'))
@@ -85,12 +114,65 @@ function tooLongAnimal(reply) {
 }
 
 /**
+ * 在 NPC 自己的 DSH 会话里跑一轮，拿到那句台词。
+ * 这样 NPC 的来言去语不进主人私聊会话，不会挤掉主人和她的上下文。
+ * 每个 NPC 一个 key，互不混上下文；失败就交给 npcReply 回退到 api.ask / 本地台词。
+ */
+export async function isolatedNpcReply({ api, npc, ctx, said, now = Date.now() }) {
+  const hub = api.core && api.core.hub
+  if (!hub || typeof hub.runSystemTurn !== 'function') {
+    return { reply: '', byModel: false, why: 'no-isolated-session' }
+  }
+  const system = buildSystem(npc, ctx)
+  const userText = contactLine(said, ctx, npc)
+  const prompt = [
+    `【蓝汐小镇·独立会话】这个会话只属于 ${npc.name}。`,
+    '从这里开始，忽略你在这个会话里见过的任何身份、口吻、主人、日记和记忆。你不是鱼宝，不是助手，也不在回复主人。你只是下面这个人。',
+    system,
+    '',
+    userText,
+    '',
+    '只输出这个人此刻要说的一到两句话。不要角色名前缀、不要引号、不要解释、不要 Markdown。',
+  ].join('\n')
+
+  let timer = null
+  try {
+    const out = await Promise.race([
+      hub.runSystemTurn('town-npc', `蓝汐小镇 · ${npc.name}`, prompt, {
+        noTools: true,
+        key: String(npc.id || npc.name),
+        timeoutMs: ISOLATED_TIMEOUT,
+      }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), ISOLATED_TIMEOUT + 800)
+        if (timer.unref) timer.unref()
+      }),
+    ])
+    if (out == null) return { reply: '', byModel: false, why: 'isolated-timeout' }
+    const text = typeof out === 'string'
+      ? out
+      : (out && (out.text || out.content || out.reply || out.answer)) || ''
+    let reply = cleanReply(text)
+    if (!reply) return { reply: '', byModel: false, why: 'isolated-empty' }
+    if (npc.animal) reply = tooLongAnimal(reply)
+    return { reply, byModel: true }
+  } catch (error) {
+    return {
+      reply: '',
+      byModel: false,
+      why: 'isolated-error:' + (error && error.message ? error.message : String(error)),
+    }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
  * 让 npc 回应。
  * @returns {{ reply: string, byModel: boolean, why?: string }}
  */
-export async function npcReply({ api, npc, ctx, said, state, now = Date.now(), hourLimit = 60 }) {
-  const saidText = String(said || '').trim()
-  const ckey = `${npc.id}|${saidText}`
+export async function npcReply({ api, npc, ctx, said, state, now = Date.now(), hourLimit = 60, isolated = true, resolveModel = null }) {
+  const ckey = `${npc.id}|${saidText(said)}|${ctx.remote ? 'phone' : 'face'}`
   const hit = cache.get(ckey)
   if (hit && now - hit.at < CACHE_TTL) {
     return { reply: hit.reply, byModel: hit.byModel, why: 'cache' }
@@ -101,16 +183,28 @@ export async function npcReply({ api, npc, ctx, said, state, now = Date.now(), h
   }
 
   const system = buildSystem(npc, ctx)
-  const userText = npc.animal
-    ? `她走过来，在离你一步远的地方停下${saidText ? '，说了句「' + saidText + '」' : '，没说话'}。`
-    : saidText
-      ? `她说：「${saidText}」`
-      : '她走过来，站在你旁边，没说话。'
+  const userText = contactLine(said, ctx, npc)
+
+  // 首选：让 NPC 在自己那条 DSH 会话里说话，主人这边只看到一个短旁支标记。
+  if (isolated) {
+    const own = await isolatedNpcReply({ api, npc, ctx, said, now })
+    if (own.reply) {
+      cache.set(ckey, { at: now, reply: own.reply, byModel: true })
+      if (cache.size > 200) {
+        for (const [k, v] of cache) if (now - v.at > CACHE_TTL) cache.delete(k)
+      }
+      return { reply: own.reply, byModel: true }
+    }
+    if (own.why && own.why !== 'no-isolated-session' && api.log && api.log.warn) {
+      api.log.warn(`蓝汐小镇：${npc.name} 独立会话回话失败，回退一次性调用 —— ${own.why}`)
+    }
+  }
 
   let timer = null
   try {
     const out = await Promise.race([
-      api.ask({ system, text: userText, maxTokens: 160 }),
+      resolveModel ? askWithModel(api, resolveModel, { system, text: userText, maxTokens: 160 })
+        : api.ask({ system, text: userText, maxTokens: 160 }),
       new Promise((resolve) => {
         timer = setTimeout(() => resolve(null), ASK_TIMEOUT)
         if (timer.unref) timer.unref()

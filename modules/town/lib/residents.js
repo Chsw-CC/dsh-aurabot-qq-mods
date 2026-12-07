@@ -1,5 +1,5 @@
 /**
- * 后来搬进小世界的人。
+ * 后来搬进蓝汐小镇的人。
  *
  * 为什么要有这一层：
  * 内置的 11 个人是写死在 npcs.js 里的常量，改一次得改代码、传一次文件。
@@ -117,7 +117,7 @@ export function makeResident(spec, known = []) {
   if (about.length < 12) return { ok: false, err: '介绍太短了，至少写十二个字：多大年纪、做什么的、什么脾气、说话什么调' }
   if (name.length <= 1 && kind !== 'animal') return { ok: false, err: '名字再具体点' }
 
-  if (!SCENES[place]) return { ok: false, err: '只有这两个地方能加人：park（公园）、school（学校）' }
+  if (!SCENES[place]) return { ok: false, err: '现在能加人的地方：park（公园）、school（学校）、amusement（游乐园）' }
   if (place === 'home') return { ok: false, err: '家里不能加人——家里只有她和主人' }
 
   if (known.some((n) => sameName(n.name, name))) return { ok: false, err: `已经有个叫「${name}」的人了` }
