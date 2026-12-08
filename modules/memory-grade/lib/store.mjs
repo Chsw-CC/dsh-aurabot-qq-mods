@@ -283,9 +283,61 @@ export function openStore(dir) {
     return db.items.slice()
   }
 
+  /**
+   * 2026-12-08 加：把插件库的条目按 id 合并进来（同步插件记忆用）。
+   * 只补缺的、更新变了的，不动模块自己攒的；就地更新内存 index。
+   * 写完立刻落盘（不走 saveSoon），免得外面 reload 读到旧文件把刚抄的又盖回去。
+   */
+  function importItems(list) {
+    const out = { added: 0, updated: 0, unchanged: 0, total: 0 }
+    const added = []
+    if (!Array.isArray(list)) return out
+    for (const raw of list) {
+      if (!raw || !raw.id) continue
+      out.total++
+      const id = String(raw.id)
+      const cur = index.get(id)
+      if (!cur) {
+        const item = { ...raw, id }
+        db.items.push(item)
+        index.set(id, item)
+        added.push(item)
+        out.added++
+        continue
+      }
+      if (JSON.stringify(cur) === JSON.stringify(raw)) {
+        out.unchanged++
+        continue
+      }
+      const item = { ...raw, id }
+      const pos = db.items.indexOf(cur)
+      if (pos >= 0) db.items[pos] = item
+      index.set(id, item)
+      out.updated++
+    }
+    if (added.length) {
+      // order 是「新在前」：同步进来的按 at 倒序接在后面，不打乱原有顺序
+      added.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
+      db.order = db.order.concat(added.map((x) => x.id))
+    }
+    if (out.added || out.updated) save()
+    return out
+  }
+
+  /** 2026-12-08 加：从磁盘重读，跟 sqlite 后端的 reload 对齐。 */
+  function reload() {
+    const raw = readJson(file)
+    if (!raw) return false
+    db.items = Array.isArray(raw.items) ? raw.items : []
+    db.order = Array.isArray(raw.order) ? raw.order : []
+    index.clear()
+    for (const it of db.items) if (it && it.id) index.set(String(it.id), it)
+    return true
+  }
+
   function flush() {
     save()
   }
 
-  return { add, get, update, remove, list, search, byPerson, pin, touch, stats, all, flush, file }
+  return { add, get, update, remove, list, search, byPerson, pin, touch, stats, all, flush, file, importItems, reload }
 }
