@@ -41,7 +41,7 @@
 
 | 项 | 说明 |
 |---|---|
-| GitHub Token | 只看公开仓库可以留空；私有仓库要填。填完重载模块，会自动移到数据目录并清空这一栏。建议用 fine-grained token，只给 `Contents: Read`，不要管理权限 |
+| GitHub Token | 可以留空：自动读本机 `gh` / Git 凭据管理器里的 GitHub 令牌；也可以手填。填完重载模块，会自动移到数据目录并清空这一栏。私有仓库建议用 fine-grained token，只给 `Contents: Read` |
 | 私聊盯的仓库 | 每行一个 `owner/repo`，最多 10 个 |
 | 群里能查的仓库 | 每行一个，可写 `别名=owner/repo`。留空 = 群里不让查 |
 | 检查间隔 | 1~60 分钟，改完要重载模块 |
@@ -53,7 +53,7 @@
 
 - 「主人」只认 Aurabot 配置里的 `ownerQQ`，用 `api.isOwner` 判断；提醒只发到 `private:主人QQ`。
 - 群里只查「群里能查的仓库」这一份清单，和私聊的清单分开，避免把私有仓库带到群里。
-- **Token 不留在配置里**：读取顺序是环境变量 `GITHUB_TOKEN` → 数据目录的 `token` 文件；设置页里的密码框只当一次性入口，模块加载时会写到 `token` 文件（POSIX 上 `chmod 600`）并清空那一栏。日志和消息里都不会输出它。
+- **Token 不留在配置里**：读取顺序是环境变量 `AURABOT_GITHUB_TOKEN` / `GITHUB_TOKEN` → 数据目录的 `token` 文件 → 本机 `gh auth token` → Git 凭据管理器里的 `git:https://github.com`（`gh` 的 `hosts.yml` 作兜底）；设置页里的密码框只当一次性入口，模块加载时会写到 `token` 文件（POSIX 上 `chmod 600`）并清空那一栏。日志和消息里都不会输出它。
 - 这是**隔离**而不是加密：文件本身仍是明文，只是不再随 `config.json` 出现在面板、备份或同步里。需要更强保护就只用环境变量，并给它最小权限（fine-grained、只读）。
 - 只访问 `api.github.com`，不发往别的域名；不读聊天记录，不写 GitHub（全部是 GET）。
 
@@ -61,6 +61,7 @@
 
 - `network`：访问 GitHub REST API。
 - `filesystem`：在模块数据目录写 `state.json`（已提醒过的 id）和 `token` 文件。
+- `process`：调用本机的 `gh auth token` 和 `git credential fill` 读取已登录的 GitHub 令牌。
 - `plugin-config`：只读 Aurabot 配置里的 `ownerQQ`、群白名单和 `dryRun`，不写；同时读写本模块自己的设置。
 
 ## 安装

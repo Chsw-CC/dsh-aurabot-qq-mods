@@ -1,7 +1,10 @@
 // GitHub 助手：私聊盯 CI 失败 / 待审 PR / 被 @；群聊 #项目 看仓库状态。
 // 只读 GitHub 公开 API，token 只用于私有仓库和提高限频。不写文件到仓库以外的地方。
 
+import { execFileSync } from 'node:child_process'
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 const API = 'https://api.github.com'
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/
@@ -42,6 +45,48 @@ const CI_WORD = {
 }
 
 const DETAIL_LEVELS = ['brief', 'normal', 'detail']
+
+const LOCAL_TOKEN_TTL = 10 * 60_000
+let localTokenCache = { at: 0, token: '', noted: false }
+
+/** 从本机已经登录过的客户端里拿令牌：gh CLI → git 凭据管理器 → gh 的 hosts.yml。拿不到就返回空。 */
+function localToken() {
+  const now = Date.now()
+  if (now - localTokenCache.at < LOCAL_TOKEN_TTL) return localTokenCache.token
+  let token = ''
+  try {
+    token = String(execFileSync('gh', ['auth', 'token'], {
+      encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+    }) || '').trim()
+  } catch (error) { /* 没装 gh 或没登录 */ }
+  if (!token) {
+    try {
+      const out = String(execFileSync('git', ['credential', 'fill'], {
+        input: 'protocol=https\nhost=github.com\n\n',
+        encoding: 'utf8', timeout: 5000, windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+        // 没存凭据时别卡在终端提示，也别让 Git Credential Manager 弹窗
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+      }) || '')
+      const line = out.split(/\r?\n/).find((item) => item.startsWith('password='))
+      if (line) token = line.slice('password='.length).trim()
+    } catch (error) { /* 凭据管理器里没有 GitHub 条目 */ }
+  }
+  if (!token) {
+    try {
+      // gh 的配置目录：Windows 在 %APPDATA%\GitHub CLI，其他平台在 ~/.config/gh
+      const configDir = process.env.GH_CONFIG_DIR
+        || (process.platform === 'win32' && process.env.APPDATA
+          ? join(process.env.APPDATA, 'GitHub CLI')
+          : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gh'))
+      const hosts = readFileSync(join(configDir, 'hosts.yml'), 'utf8')
+      const m = /^\s*oauth_token:\s*["']?([^\s"']+)/m.exec(hosts)
+      if (m) token = m[1].trim()
+    } catch (error) { /* 没有 hosts.yml */ }
+  }
+  localTokenCache = { at: now, token, noted: localTokenCache.noted }
+  return token
+}
 
 const lines = (text) => String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
 
@@ -92,11 +137,11 @@ const ciWord = (run) => {
 export default {
   id: 'github-assistant',
   name: 'GitHub 助手',
-  version: '1.0.0',
+  version: '1.1.0',
   api: 1,
   description: '私聊盯 CI 失败、待审 PR 和被 @；群聊 #项目 看仓库状态，显示细项可调',
   settings: [
-    { key: 'token', label: 'GitHub Token（填一次即可）', type: 'password', hint: '填完重载模块，会自动移到数据目录并清空这一栏，不留在配置里。也可直接设环境变量 GITHUB_TOKEN。私有仓库用 fine-grained token，只给 Contents: Read' },
+    { key: 'token', label: 'GitHub Token（填一次即可）', type: 'password', hint: '留空也能用：自动读本机 gh / Git 凭据里的 GitHub 令牌。填了会自动移到数据目录并清空这一栏；也可设环境变量 GITHUB_TOKEN。私有仓库用 fine-grained token，只给 Contents: Read' },
     { key: 'repos', label: '私聊盯的仓库', type: 'textarea', placeholder: 'owner/repo\n每行一个，最多 10 个', hint: 'CI 失败、等你审的 PR、@ 你的 issue 会私聊提醒你' },
     { key: 'groupRepos', label: '群里能查的仓库', type: 'textarea', placeholder: 'aurabot=dsh-aurabot-qq-mods/aureth-labs\n或直接写 owner/repo', hint: '留空 = 群里不给查。等号前面是别名，群里发「#项目 别名」' },
     { key: 'pollMinutes', label: '检查间隔（分钟）', type: 'number', min: 1, max: 60, step: 1, hint: '改完要重载模块才生效' },
@@ -127,11 +172,19 @@ export default {
 
     const tokenFile = () => api.dataDir('token')
 
-    /** Token 读取顺序：环境变量 GITHUB_TOKEN → 数据目录里的 token 文件。设置页只当一次性入口。 */
+    /** Token 读取顺序：环境变量 GITHUB_TOKEN → 数据目录里的 token 文件 → 本机 gh / Git 凭据。设置页只当一次性入口。 */
     function readToken() {
-      const fromEnv = String(process.env.GITHUB_TOKEN || '').trim()
+      const fromEnv = String(process.env.AURABOT_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim()
       if (fromEnv) return fromEnv
-      try { return readFileSync(tokenFile(), 'utf8').trim() } catch (error) { return '' }
+      let fromFile = ''
+      try { fromFile = readFileSync(tokenFile(), 'utf8').trim() } catch (error) { /* 还没有 token 文件 */ }
+      if (fromFile) return fromFile
+      const fromLocal = localToken()
+      if (fromLocal && !localTokenCache.noted) {
+        localTokenCache.noted = true
+        api.log.info('GitHub 助手：已从本机 gh / Git 凭据里自动读到 GitHub 令牌')
+      }
+      return fromLocal
     }
 
     // 设置页填的 token 在加载时移到数据目录（0600）并清空，避免长期留在 config.json。

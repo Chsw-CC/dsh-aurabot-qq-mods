@@ -53,6 +53,7 @@ function makeFetch(routes) {
 
 function makeEnv({ settings = {}, config = {}, routes = [] } = {}) {
   delete process.env.GITHUB_TOKEN
+  delete process.env.AURABOT_GITHUB_TOKEN
   const dir = mkdtempSync(join(tmpdir(), 'gh-assistant-'))
   let current = {
     token: 't0ken',
@@ -262,6 +263,19 @@ test('请求使用数据目录里的 token', async () => {
   const env = makeEnv({ settings: { groupRepos: REPO } })
   await env.emit('message', message({ kind: 'group', chatId: `group:${GROUP}`, groupId: GROUP, userId: OTHER, text: '#项目' }))
   assert.equal(f.headers[0].Authorization, 'Bearer t0ken')
+})
+
+test('环境变量 AURABOT_GITHUB_TOKEN 也优先于文件', async () => {
+  const f = makeFetch(statusRoutes())
+  globalThis.fetch = f.impl
+  const env = makeEnv({ settings: { groupRepos: REPO } })
+  process.env.AURABOT_GITHUB_TOKEN = 'aura-token'
+  try {
+    await env.emit('message', message({ kind: 'group', chatId: `group:${GROUP}`, groupId: GROUP, userId: OTHER, text: '#项目' }))
+  } finally {
+    delete process.env.AURABOT_GITHUB_TOKEN
+  }
+  assert.equal(f.headers[0].Authorization, 'Bearer aura-token')
 })
 
 test('环境变量 GITHUB_TOKEN 优先于文件', async () => {
