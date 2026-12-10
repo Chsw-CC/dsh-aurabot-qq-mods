@@ -38,7 +38,7 @@ export function digestOf(v, { subtitle = '', comments = [], vision = '' } = {}) 
     subtitle
       ? `字幕（节选）：${subtitle.slice(0, 2500)}`
       : `（没有字幕${vision ? '，只看了画面' : '，只能看标题、简介和评论'}）`,
-    vision ? `画面（抽帧）：${vision.slice(0, 900)}` : '',
+    vision ? `画面：${vision.slice(0, 900)}` : '',
     comments.length ? '热评：\n' + comments.slice(0, 8).map((c) => `  ${c.name}：${c.text}`).join('\n') : '',
   ].filter(Boolean).join('\n')
 }
@@ -362,8 +362,10 @@ export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vi
     return login.value
   }
 
-  async function think(prompt) {
-    return hub.runSystemTurn('bili', 'QQ · 刷B站', `【刷 B 站，不是聊天，这一轮不会发到聊天里】\n${prompt}`, { timeoutMs: 180000 })
+  async function think(prompt, images = []) {
+    // 画面截图跟着这一轮交给模型（hub.js 需要「后台带图」补丁，douyin-vision 模块守着；没打补丁时 images 被忽略，不报错）
+    const frames = (Array.isArray(images) ? images : []).filter((f) => f && typeof f.data === 'string' && f.data).slice(0, 8)
+    return hub.runSystemTurn('bili', 'QQ · 刷B站', `【刷 B 站，不是聊天，这一轮不会发到聊天里】\n${prompt}`, { timeoutMs: 180000, ...(frames.length ? { images: frames } : {}) })
   }
 
   /** 这一轮搜什么：她自己的兴趣 + 记忆里你喜欢的东西 + 面板里填的关键词，让她挑 3 个。 */
@@ -393,6 +395,7 @@ export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vi
     // 开着「看画面」才抽帧：失败一律只记 debug，退回纯文本，不影响这一轮
     let vision = ''
     let shotIds = []
+    let frames = []
     const c = cfg()
     if (c.vision) {
       try {
@@ -404,11 +407,13 @@ export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vi
           const it = shots.put(f.buf, { bvid: info.bvid, title: info.title, sec: f.sec, note: vision.slice(0, 120) })
           if (it) shotIds.push(it.file)
         }
+        // 原始帧也留下来直接给她看：抽帧本来就抽了，别只给二手描述
+        frames = (r.frames || []).map((f, i) => ({ data: f.buf.toString('base64'), mediaType: 'image/jpeg', name: `frame-${i + 1}` }))
       } catch (error) {
         log.debug(`看画面失败（${info.bvid}）：`, error.message)
       }
     }
-    return { info, subtitle, comments, vision, shotIds, digest: digestOf(info, { subtitle, comments, vision }) }
+    return { info, subtitle, comments, vision, shotIds, frames, digest: digestOf(info, { subtitle, comments, vision }) }
   }
 
   /** 挑一张存下来的截图发到指定会话（主人让她发 / 她刷完顺手发）。 */
@@ -692,13 +697,23 @@ export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vi
       // 有填主人的 B 站昵称，才让她在评论里 @ 主人（否则 @ 不出来，等于白写）
       const ownerBili = String(c.ownerName || '').trim()
       const needAt = Boolean(ownerBili) && commentLeft > 0
+      // 画面截图按顺序给模型，文字里说明第几张到第几张是哪个视频的画面（每视频最多 3 张，think 里再卡总量 8 张）
+      const images = []
+      const shotLines = []
+      for (let i = 0; i < looked.length; i++) {
+        const fs = (looked[i].frames || []).slice(0, 3)
+        if (!fs.length) continue
+        shotLines.push(`第 ${images.length + 1}~${images.length + fs.length} 张是【${i + 1}】的画面（按时间先后）`)
+        images.push(...fs)
+      }
       const out = await think(`你在 B 站刷到了这几个视频：\n\n${looked.map((x, i) => `【${i + 1}】${x.digest}`).join('\n\n')}\n\n` +
+        (shotLines.length ? `这一轮附了 ${images.length} 张截图：${shotLines.join('；')}。看图再下结论，别只看文字。\n\n` : '') +
         `看完说说你的想法。对每个视频给一个对象：{"i":序号, "feeling":"一句你的真实感受", "comment":"想在视频下发的评论（像普通观众，一两句、别打广告，不想评就空字符串）", "share":"想分享给${owner()}的话（觉得${owner()}会喜欢才写，不然空字符串）", "remember":"值得记住的一件事（没有就空字符串）"}。` +
         (needAt
           ? `\n\n⚠️ 评论最后一定要单独加一句「@主人 这个想让你也看看」的邀请，写成 @主人 就行（系统会替换成 ${ownerBili} 并变成真 @）。` +
             `这是${owner()}知道自己被推荐了的唯一途径，每条评论都要带。${owner()}的 B 站昵称是「${ownerBili}」。`
           : '') +
-        `\n这次最多评论 ${commentLeft} 个。只输出 JSON 数组。`)
+        `\n这次最多评论 ${commentLeft} 个。只输出 JSON 数组。`, images)
       const decisions = pickJson(out, [])
       let commented = 0
       let shared = 0
@@ -938,7 +953,7 @@ export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vi
     }
     const x = await lookAt(id)
     memory?.addEvent?.({ kind: 'seen', meta: { title: x.info.title, author: x.info.author, url: link(x.info.bvid), platform: 'bili', id: x.info.bvid }, text: `看了别人发来的 B 站视频《${x.info.title}》`, tags: ['B站'], importance: 0.4 })
-    return { ok: true, message: x.digest, bvid: x.info.bvid, aid: x.info.aid, title: x.info.title }
+    return { ok: true, message: x.digest + (x.frames.length ? `\n（附了 ${x.frames.length} 张这个视频的画面截图）` : ''), bvid: x.info.bvid, aid: x.info.aid, title: x.info.title, frames: x.frames }
   }
 
   /** 在某个视频下发评论（主人让她发的）。 */

@@ -132,7 +132,11 @@ function fakeSite({ feed = [], loggedIn = true, verify = '', likeError = null, c
     feed: async () => { calls.feed++; return calls.feed === 1 ? feed.map(site.normalizeAweme).filter(Boolean) : [] },
     detail: async (id) => site.normalizeAweme(aweme(id)),
     comments: async () => [{ name: '路人', text: '好看', likes: 10 }],
-    watch: async (id) => { calls.watch.push(id) },
+    watch: async (id, ms, o = {}) => {
+      calls.watch.push(id)
+      const n = Math.max(0, Math.min(8, Number(o.shots) || 0))
+      return Array.from({ length: n }, (_, i) => ({ data: 'iVBORw0KGgo=', mediaType: 'image/png', name: `${o.name || 'frame'}-${i + 1}`, kb: 1 }))
+    },
     like: async (id) => { if (likeError) throw likeError; calls.like.push(id); return liked.has(id) ? { ok: true, already: true } : { ok: true } },
     comment: async (id, text, o = {}) => {
       if (commentError) throw commentError
@@ -172,9 +176,11 @@ function setup({ decisions = [], cfgOver = {}, douyinOver = {}, siteOpts = {}, s
   const sent = []
   const events = []
   const prompts = []
+  const turns = []
   const hub = {
-    runSystemTurn: async (name, title, prompt) => {
+    runSystemTurn: async (name, title, prompt, opts = {}) => {
       prompts.push(prompt)
+      turns.push({ name, prompt, opts })
       if (turn && name === 'douyin-dm') return turn(prompt)
       if (commentTurn && name === 'douyin-comment') return commentTurn(prompt)
       return JSON.stringify(decisions)
@@ -193,7 +199,7 @@ function setup({ decisions = [], cfgOver = {}, douyinOver = {}, siteOpts = {}, s
   const face = proactive ? { submit: async (args) => { submitted.push(args); return proactive(args) } } : undefined
   const settings = { ...settingsOver }
   const dy = duty.createDouyin({ getConfig: () => cfg, getSettings: () => settings, setOwner: (o) => { owners.push(o); cfg.douyin.owner = o }, hub, memory, log: { info() {}, warn() {}, debug() {} }, site: fs, wait: async (ms) => { waits.push(ms); onWait(ms) }, ...(face ? { proactive: face } : {}), ...(now ? { now } : {}) })
-  return { dy, fs, hub, memory, sent, events, prompts, cfg, waits, owners, pushed, submitted }
+  return { dy, fs, hub, memory, sent, events, prompts, turns, cfg, waits, owners, pushed, submitted }
 }
 
 test('刷一轮：一个个点开看，按视频 id 点赞 / 评论（不会点到别的视频上），在 QQ 上分享给主人，记成她的经历', async () => {
@@ -695,7 +701,8 @@ test('抖音私信：第一次只记下旧消息不回；之后只回主人的�
   const dmPrompt = prompts.find((p) => /抖音私信/.test(p))
   assert.match(dmPrompt, /主人：\[分享了抖音视频《猫猫》\]/)
   assert.match(dmPrompt, /你：|主人：再给我分享个视频呗/)
-  assert.ok(await until(() => fs.calls.watch.length === 3), '回完就去刷了一轮')
+  assert.ok(await until(() => fs.calls.watch.filter((x) => x !== '7').length === 3), '回完就去刷了一轮')
+  assert.ok(fs.calls.watch.includes('7'), '私信里分享的视频先点开看了画面')
   // 同一条不回第二次
   reply = '嗯'
   assert.equal((await dy.checkOwnerDms()).replied, 0)
@@ -940,4 +947,55 @@ test('私信里让她去刷、却没刷成：在私信里照实跟主人说一�
   assert.ok(await until(() => fs.calls.dm.length === 2), '先回「得令」，没刷成再说一声')
   assert.deepEqual(fs.calls.dm, ['得令', '刚才没刷成 推荐里没刷到新的'])
   assert.ok(prompts.some((p) => /没刷成/.test(p)))
+})
+
+test('画面：张数设置吸附到面板那几档；多个视频轮流各给一张、总数不超上限', () => {
+  assert.deepEqual(duty.shotOptions({}), { browse: 3, share: 3, total: 7 })
+  assert.deepEqual(duty.shotOptions({ shotsBrowse: 2, shotsShare: 8, shotsTotal: 4 }), { browse: 3, share: 7, total: 3 })
+  assert.equal(duty.shotOptions({ shotsBrowse: 0 }).browse, 0, '0 = 不看画面')
+  assert.deepEqual(duty.planShots(3, 7, 3), [3, 2, 2], '轮流各给一张，先保证每个都有')
+  assert.deepEqual(duty.planShots(3, 4, 5), [1, 1, 1, 1, 0])
+  assert.deepEqual(duty.planShots(0, 7, 3), [0, 0, 0])
+  assert.equal(duty.planShots(7, 8, 2).reduce((a, b) => a + b, 0), 8)
+})
+
+test('画面：刷一轮把截图交给模型，prompt 里标好第几张到第几张是哪个视频', async () => {
+  const { dy, turns } = setup({ decisions: [{ i: 1 }, { i: 2 }, { i: 3 }], settingsOver: { shotsBrowse: 3, shotsTotal: 7 } })
+  await dy.run({ force: true })
+  const t = turns.find((x) => x.name === 'douyin')
+  assert.equal(t.opts.images.length, 7, '三个视频 3+2+2 张，一轮最多 7 张')
+  assert.match(t.prompt, /第 1~3 张是【1】的画面/)
+  assert.match(t.prompt, /第 4~5 张是【2】的画面/)
+  assert.match(t.prompt, /第 6~7 张是【3】的画面/)
+})
+
+test('画面：shotsBrowse=0 就不截，模型只看文字（不硬塞图）', async () => {
+  const { dy, turns } = setup({ decisions: [{ i: 1 }], settingsOver: { shotsBrowse: 0 } })
+  await dy.run({ force: true })
+  const t = turns.find((x) => x.name === 'douyin')
+  assert.equal(t.opts.images, undefined)
+  assert.doesNotMatch(t.prompt, /截图/)
+})
+
+test('画面：别人发来链接，她真播放，截图随结果带回来', async () => {
+  const { dy, fs } = setup({ settingsOver: { shotsShare: 3 } })
+  const w = await dy.watch('看看 https://www.douyin.com/video/7000000000000000007')
+  assert.equal(w.ok, true)
+  assert.equal(w.frames.length, 3)
+  assert.match(w.message, /附了 3 张这个视频的画面截图/)
+  assert.ok(fs.calls.watch.includes('7000000000000000007'), '真的点开播了')
+})
+
+test('画面：私信里分享来的视频先点开截图，回话那一轮带图', async () => {
+  const t0 = Date.now()
+  const chat = [{ id: 'm1', uid: '4182', text: '昨天', at: t0 - 3600_000 }]
+  const { dy, turns, fs } = setup({ owner: OWNER, siteOpts: { chat }, now: () => t0, turn: () => '嗯，看了', settingsOver: { shotsShare: 3 } })
+  await dy.checkOwnerDms() // 第一次只记下旧消息
+  chat.push({ id: 'm2', uid: '4182', text: '', at: t0, card: { awemeId: '7000000000000000009', title: '猫猫' } })
+  const r = await dy.checkOwnerDms()
+  assert.equal(r.replied, 1)
+  assert.ok(fs.calls.watch.includes('7000000000000000009'), '视频点开看了')
+  const dm = turns.find((x) => x.name === 'douyin-dm' && /分享了抖音视频/.test(x.prompt))
+  assert.ok(dm.opts.images.length > 0, '回话那一轮带着截图')
+  assert.match(dm.prompt, /附了 \d+ 张主人私信里分享的视频的画面截图/)
 })

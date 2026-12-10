@@ -7,11 +7,12 @@ import { defineTool, str } from './lib/_core.js'
 import { permOf, profileToolVisible, profilePermits } from './lib/_access.js'
 import { avatarSource } from './lib/_core.js'
 import { createDanmaku, danmakuPanelRequest } from './lib/danmaku-panel.js'
+import { imageToolBlock } from './lib/_img.js'
 
 export default {
   id: 'bili',
   name: 'B站',
-  version: '1.2.0',
+  version: '1.3.0',
   api: 1,
   description: '看别人发的 B 站视频；定时自己刷、评论、回评论；可选发弹幕；抽帧看画面、发截图；按权限改自己的头像 / 签名（bili_watch / bili_comment / bili_danmaku / qq_send_shot / bili_set_avatar / bili_set_sign）',
   tab: 'bili',
@@ -33,6 +34,24 @@ export default {
       afterBrowse: danmaku.afterBrowse,
     })
     api.every(60_000, () => bili.tick(), '刷B站')
+
+    // 看视频带画面：截到的帧登记成 DSH 附件块，随工具结果交给模型看（没登记成的丢掉，裸 base64 会把整轮请求搞挂）
+    const admitFrames = async (frames) => {
+      const out = []
+      for (const f of (Array.isArray(frames) ? frames : []).slice(0, 8)) {
+        try {
+          const b = f?.data ? await imageToolBlock(api.dsh, Buffer.from(f.data, 'base64'), { log: api.log }) : null
+          if (b) out.push(b)
+        } catch (error) { api.log.debug?.('截图登记成附件失败：', error.message) }
+      }
+      return out
+    }
+    const watchBlocks = (_args, value) => {
+      const text = value && value.ok === false ? '✗ ' + (value.message || '没成功') : (value && value.message) || '✓'
+      const blocks = [{ type: 'text', text }]
+      for (const img of (value && value.images) || []) if (img && img.attachment) blocks.push({ ...img, type: 'image' })
+      return blocks
+    }
     // 私信单独一条定时器：不跟刷视频 / 看回复抢时间，也不受作息窗口限制。
     // 每分钟跳一次，里面再按 dmPollMinutes 决定这次要不要真去查（查一次就是两个 B 站请求）。
     api.every(60_000, () => bili.dmTick(), 'B站私信')
@@ -43,10 +62,19 @@ export default {
       return [
         defineTool({
           name: 'bili_watch',
-          description: '打开一个 B 站视频看看：读标题、简介、字幕和热评，看完再跟大家聊。别人发来 B 站链接、BV 号或分享卡片时用。link 填链接或 BV 号。',
+          description: '打开一个 B 站视频看看：读标题、简介、字幕和热评，还会抽帧把画面直接给你看，看完再跟大家聊。别人发来 B 站链接、BV 号或分享卡片时用。link 填链接或 BV 号。',
           properties: { link: str('B 站链接、b23.tv 短链或 BV 号') },
           required: ['link'],
-          execute: async ({ link }) => bili.watch(String(link || '')),
+          render: watchBlocks,
+          execute: async ({ link }) => {
+            const r = await bili.watch(String(link || ''))
+            if (r?.ok && Array.isArray(r.frames)) {
+              const images = await admitFrames(r.frames)
+              delete r.frames
+              if (images.length) r.images = images
+            }
+            return r
+          },
         }),
         defineTool({
           name: 'bili_comment',

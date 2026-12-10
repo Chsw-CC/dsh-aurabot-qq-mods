@@ -11,7 +11,7 @@ const { profileToolVisible, profilePermits } = __lib('chat/access.js')
 export default {
   id: 'douyin',
   name: '刷抖音',
-  version: '2.3.9',
+  version: '2.4.0',
   api: 1,
   description: '用专用浏览器刷抖音：看推荐、点赞评论，把好玩的视频分享给主人，也能看别人发来的抖音链接。',
   tab: 'douyin',
@@ -22,9 +22,29 @@ export default {
     // 主人的抖音号只由「核对」写入（面板存配置时不能直接改 secUid）
     const setOwner = (owner) => api.setConfig((cur) => ({ ...cur, douyin: { ...cur.douyin, owner } }))
     // 出站治理面：旧主仓没有 api.proactive 时为 undefined，duty 内部可选链降级回 hub.sendText。
-    const dy = createDouyin({ getConfig: api.config, getSettings: api.settings, setOwner, hub, memory: api.lazy('memory'), log: api.log, proactive: api.proactive })
+    const dy = createDouyin({ getConfig: api.config, getSettings: api.settings, setOwner, hub, memory: api.lazy('memory'), log: api.log, proactive: api.proactive, use: (id) => api.use(id) })
     api.every(60_000, () => dy.tick(), '刷抖音')
     api.onDispose(() => dy.dispose())
+
+    // 看视频带画面：截到的帧登记成 DSH 附件块，随工具结果交给模型看（没登记成的丢掉，裸 base64 会把整轮请求搞挂）
+    const { imageToolBlock } = __lib('core/img.js') || {}
+    const dshHandle = api.dsh || api.core?.dsh || globalThis.aurabot?.dsh || null
+    const admitFrames = async (frames) => {
+      const out = []
+      for (const f of (Array.isArray(frames) ? frames : []).slice(0, 8)) {
+        try {
+          const b = imageToolBlock && f?.data ? await imageToolBlock(dshHandle, Buffer.from(f.data, 'base64'), { log: api.log }) : null
+          if (b) out.push(b)
+        } catch (error) { api.log.debug?.('截图登记成附件失败：', error.message) }
+      }
+      return out
+    }
+    const watchBlocks = (_args, value) => {
+      const text = value && value.ok === false ? '✗ ' + (value.message || '没成功') : (value && value.message) || '✓'
+      const blocks = [{ type: 'text', text }]
+      for (const img of (value && value.images) || []) if (img && img.attachment) blocks.push({ ...img, type: 'image' })
+      return blocks
+    }
 
     api.tool(({ chat, sessionId }) => {
       const cfg = api.config()
@@ -41,10 +61,19 @@ export default {
       if (profileToolVisible(cfg, 'douyinBrowse', chat)) {
         tools.push(defineTool({
           name: 'douyin_watch',
-          description: '打开一个抖音视频看看：读标题、分类、内容摘要和热评，看完再聊。别人发来抖音链接（v.douyin.com 短链也行）时用。',
+          description: '打开一个抖音视频看看：读标题、分类、内容摘要和热评，还会真播放、截画面给你看，看完再聊。别人发来抖音链接（v.douyin.com 短链也行）时用。',
           properties: { link: str('抖音视频链接或 v.douyin.com 短链') },
           required: ['link'],
-          execute: guarded('douyinBrowse', ({ link }) => dy.watch(String(link || ''))),
+          render: watchBlocks,
+          execute: guarded('douyinBrowse', async ({ link }) => {
+            const r = await dy.watch(String(link || ''))
+            if (r?.ok && Array.isArray(r.frames)) {
+              const images = await admitFrames(r.frames)
+              delete r.frames
+              if (images.length) r.images = images
+            }
+            return r
+          }),
         }))
         tools.push(defineTool({
           name: 'douyin_recent',
@@ -103,6 +132,11 @@ export default {
       return dy.showWindow(Boolean(b?.visible))
     })
     api.route('/douyin/run', async () => dy.browse())
+    // 面板「画面」卡片的「试拍」：按张数在当前页拍几张，不发给模型、不点赞不评论、不记成一轮
+    api.route('/douyin/debug/shot', async (req) => {
+      const b = await http.body(req).catch(() => ({}))
+      return dy.debugShot({ frames: Number(b?.frames) || 1 })
+    })
     api.route('/douyin/dms', async () => dy.checkOwnerDms())
     api.route('/douyin/comment-replies', async () => dy.checkCommentReplies('主人要求'))
     api.route('/douyin/confirm-owner', async (req) => {

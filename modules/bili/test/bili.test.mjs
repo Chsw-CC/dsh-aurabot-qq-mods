@@ -259,7 +259,7 @@ test('digestOf：标题 / UP / 播放 / BV 号在第一行，简介截断，热�
 test('digestOf：没字幕时说明「只能看标题 / 评论」，有画面描述时改口', () => {
   assert.match(digestOf(V()), /只能看标题、简介和评论/)
   assert.match(digestOf(V(), { vision: '画面描述' }), /只看了画面/)
-  assert.match(digestOf(V(), { vision: '画面描述' }), /画面（抽帧）：画面描述/)
+  assert.match(digestOf(V(), { vision: '画面描述' }), /画面：画面描述/)
 })
 
 // ── pickJson ─────────────────────────────────────────────────────────────

@@ -229,11 +229,63 @@ export function createSite({ browser, log }) {
     if (!(await b.waitFor(scope(id), 12000))) throw new Error('视频没打开（可能删了或者是私密的）')
   }
 
-  /** 看一个视频 ms 毫秒（静音播放）。 */
-  async function watch(id, ms) {
+  /** 正在播的视频的画面区域（拿不到就截整页）。 */
+  async function videoBox() {
+    return b.evaluate(`(() => {
+      const list = [...document.querySelectorAll('video')].map((v) => ({ r: v.getBoundingClientRect() })).filter((x) => x.r.width >= 120 && x.r.height >= 120)
+      const pick = list.sort((a, c) => (c.r.width * c.r.height) - (a.r.width * a.r.height))[0]
+      if (!pick) return null
+      const r = pick.r
+      return { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: r.height }
+    })()`).catch(() => null)
+  }
+
+  /** 截一张画面（截视频区域，没有就整页）。返回 { data, mediaType, name, kb }，没截到返回 null。 */
+  async function frameShot(name = 'frame') {
+    const raw = await b.screenshot((await videoBox()) || undefined).catch(() => '')
+    const data = String(raw || '').replace(/^data:image\/png;base64,/, '')
+    if (!data) return null
+    return { data, mediaType: 'image/png', name, kb: Math.round((data.length * 3) / 4 / 1024) }
+  }
+
+  /** 在「现在」这一页拍 count 张（面板「试拍」用）：不发给模型、不记成一轮。 */
+  async function shotsNow(count = 1, { gapMs = 700 } = {}) {
+    const n = Math.max(1, Math.min(8, Number(count) || 1))
+    const out = []
+    for (let i = 0; i < n; i++) {
+      if (i) await sleep(gapMs)
+      const f = await frameShot(`try-${i + 1}`)
+      if (f) out.push(f)
+    }
+    return out
+  }
+
+  /**
+   * 看一个视频 ms 毫秒（静音播放）。shots > 0 时边播边截几张画面并返回：
+   * 停留短就少截几张（约每 1.5 秒一张的密度），凑不够不硬凑。
+   */
+  async function watch(id, ms, { shots = 0, name = 'frame' } = {}) {
     await openVideo(id)
     await b.evaluate(`document.querySelectorAll(${JSON.stringify(scope(id) + ' video')}).forEach((v) => { v.muted = true; v.play && v.play().catch(() => {}) })`).catch(() => {})
-    await sleep(ms)
+    const want = Math.max(0, Math.min(8, Number(shots) || 0))
+    const n = Math.min(want, want ? Math.max(1, Math.floor(ms / 1500)) : 0)
+    if (!n) { await sleep(ms); return [] }
+    const step = Math.floor(ms / (n + 1))
+    const frames = []
+    for (let i = 0; i < n; i++) {
+      await sleep(Math.max(600, step))
+      const f = await frameShot(`${name}-${i + 1}`)
+      if (f) frames.push(f)
+    }
+    await sleep(Math.max(0, ms - step * n)) // 剩下的停够时长
+    return frames
+  }
+
+  /** 播放页 <video> 的视频直链（currentSrc）。blob: 等拿不走的返回空串，交给调用方走截图兜底。 */
+  async function videoSrc(id) {
+    const sel = JSON.stringify(scope(id) + ' video')
+    const src = await b.evaluate(`(() => { const v = document.querySelector(${sel}); return (v && (v.currentSrc || v.src)) || '' })()`).catch(() => '')
+    return /^https?:\/\//.test(String(src)) ? String(src) : ''
   }
 
   /** 点赞：已经赞过就不点（再点会变成取消）；点完等接口确认。 */
@@ -674,5 +726,5 @@ export function createSite({ browser, log }) {
     return { ok: true, loggedIn: false, shot: await loginShot() }
   }
 
-  return { ensure, self, user, profileOf, findByDouyinId, feed, detail, comments, replies, verify, watch, like, comment, share, dms, dm, sendDm, screenshot: () => b.screenshot().catch(() => ''), loginStart, loginPoll, show: (v) => b.show(v), connected: () => b.connected() }
+  return { ensure, self, user, profileOf, findByDouyinId, feed, detail, comments, replies, verify, watch, videoSrc, like, comment, share, dms, dm, sendDm, screenshot: () => b.screenshot().catch(() => ''), frameShot, shotsNow, loginStart, loginPoll, show: (v) => b.show(v), connected: () => b.connected() }
 }

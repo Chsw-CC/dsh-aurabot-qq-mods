@@ -10,6 +10,7 @@ import { askModel, canSeeImages } from './_llm.js'
 import { findFfmpeg, findSharp } from './_img.js'
 import { assertPublicUrl } from './_net.js'
 import { frameTargets, pickTiles } from './storyboard.js'
+import { nativeVideoDigest } from './native-vision.js'
 
 // ffmpeg 的查找已经抽到 core/img.js（生图那边也要用），这里保留导出，老的引用不受影响
 export { findFfmpeg }
@@ -130,12 +131,34 @@ export function windowAt(windows, sec) {
  * 返回 { text, frames }：text 是画面描述（不可用时为空串），frames 是 [{sec, buf}] 抽到的帧
  * （调用方可以存下来当截图用；关掉看画面时两个都为空）。
  */
+/** 路线 A：取一路流整段交原生视频 API（video-understand 同款配置，要 ffmpeg 下载）。拿不到返回 ''，照旧走抽帧。 */
+async function nativeFirst({ api, info, getConfig, log, deps = {} }) {
+  try {
+    const full = getConfig()
+    const settings = (full && full.ext && full.ext['video-understand']) || {}
+    if (!settings.nativeEnabled || !settings.nativeApiKey || !settings.nativeBaseUrl) return ''
+    if (typeof api.playurl !== 'function') return ''
+    const pu = await api.playurl({ bvid: info.bvid, aid: info.aid, cid: info.cid })
+    const stream = pickVideoStream(pu && pu.video)
+    const url = (stream && stream.baseUrl) || (pu && pu.durl && pu.durl[0] && pu.durl[0].url) || ''
+    if (!url) return ''
+    const ffmpeg = (deps.findFfmpeg || findFfmpeg)((full && full.bili && full.bili.ffmpegPath) || '')
+    return await (deps.nativeVideoDigest || nativeVideoDigest)({ settings, info, url, ffmpeg, log })
+  } catch (error) {
+    log?.debug?.('原生视频路线没走通：', error.message)
+    return ''
+  }
+}
+
 export async function lookWithVision({ dsh, api, info, getConfig, log, deps = {} }) {
   const empty = { text: '', frames: [] }
   const full = getConfig()
   const c = (full && full.bili) || {}
   if (!c.vision || !dsh || !api) return empty
   if (!info || !info.cid) return empty
+  // 路线 A：整段视频交原生视频 API，拿到就不用找能看图的模型（自带模型直接看视频）
+  const nat = await nativeFirst({ api, info, getConfig, log, deps })
+  if (nat) return { text: nat, frames: [] }
   try {
     if (await (deps.canSeeImages || canSeeImages)(dsh, full) === false) {
       log?.debug('看画面跳过：当前模型不支持图片')
@@ -238,7 +261,8 @@ async function lookViaFfmpeg({ dsh, api, info, getConfig, log, deps, full, c }) 
       log?.debug('看画面跳过：一帧都没抽出来')
       return empty
     }
-    const text = await (deps.describeFrames || describeFrames)(dsh, { info, frames: frames.map((f) => f.buf), cfg: full })
+    const vmodel = typeof videoModelOf === 'function' ? videoModelOf(full) : null
+    const text = await (deps.describeFrames || describeFrames)(dsh, { info, frames: frames.map((f) => f.buf), cfg: full, ...(vmodel ? { model: vmodel } : {}) })
     return { text: String(text || '').trim(), frames }
   } catch (error) {
     log?.debug('看画面失败，退回文字：', error.message)
