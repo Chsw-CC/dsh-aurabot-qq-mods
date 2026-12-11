@@ -235,7 +235,10 @@ export function createSite({ browser, log }) {
       const root = ${id ? `document.querySelector(${JSON.stringify(scope(id))})` : 'document'};
       if (!root) return null;
       const players = Array.from(root.querySelectorAll('video'));
-      const boxes = (players.length || root === document ? players : [root])
+      const candidates = players.length || root === document
+        ? players.filter((player) => root === document || player.readyState >= 2)
+        : [root];
+      const boxes = candidates
         .map((player) => player.getBoundingClientRect())
         .filter((box) => box.width >= 120 && box.height >= 120);
       const r = boxes.sort((a, b) => b.width * b.height - a.width * a.height)[0];
@@ -287,13 +290,17 @@ export function createSite({ browser, log }) {
     return frames
   }
 
-  /** 播放页 <video> 的视频直链（currentSrc）。blob: 等拿不走的返回空串，交给调用方走截图兜底。 */
+  /** 共享浏览器的后台标签可能已有直链，但 video 还没有可见的尺寸。 */
   async function videoSrc(id) {
-    const selector = scope(id) + ' video'
     await openVideo(id)
-    if (!(await b.waitFor(selector, 5000))) return ''
-    const src = await b.evaluate(`document.querySelector(${JSON.stringify(selector)})?.currentSrc || ''`).catch(() => '')
-    return /^https?:\/\//.test(String(src)) ? String(src) : ''
+    const expression = `document.querySelector(${JSON.stringify(scope(id) + ' video')})?.currentSrc || ''`
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline) {
+      const src = await b.evaluate(expression, Math.max(1, deadline - Date.now())).catch(() => '')
+      if (src) return /^https?:\/\//.test(src) ? src : ''
+      await sleep(150)
+    }
+    return ''
   }
 
   /** 点赞：已经赞过就不点（再点会变成取消）；点完等接口确认。 */

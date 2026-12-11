@@ -466,7 +466,7 @@ test('播放器连播切走时，不把下一条视频的画面当成当前视�
   const id = '7000000000000000001'
   const selector = `[data-e2e="feed-active-video"][data-e2e-vid="${id}"]`
   const expectedBox = { x: 50, y: 80, width: 300, height: 400 }
-  const video = { getBoundingClientRect: () => expectedBox }
+  const video = { readyState: 2, getBoundingClientRect: () => expectedBox }
   const player = { querySelectorAll: () => [video] }
   let active = true
   let screenshots = 0
@@ -492,6 +492,23 @@ test('播放器连播切走时，不把下一条视频的画面当成当前视�
   }
   assert.deepEqual(await site.watch(id, 650, { shots: 1 }), [])
   assert.equal(screenshots, 1)
+})
+
+test('后台播放器还没渲染时也能读取当前视频直链', async () => {
+  const id = '7000000000000000001'
+  const scope = `[data-e2e="feed-active-video"][data-e2e-vid="${id}"]`
+  const video = { currentSrc: 'https://cdn.example.test/clip.mp4', readyState: 0 }
+  const document = { querySelector: (selector) => selector === scope ? {} : selector === `${scope} video` ? video : null }
+  const site = createSite({ browser: {
+    evaluate: async (expression) => expression.includes('captcha_container') ? '' : runInNewContext(expression, { document }),
+    waitFor: async (selector) => {
+      assert.equal(selector, scope, '只等作品打开，不等视频元素有可见尺寸')
+      return true
+    },
+  } })
+  assert.equal(await site.videoSrc(id), video.currentSrc)
+  video.currentSrc = 'blob:https://www.douyin.com/placeholder'
+  assert.equal(await site.videoSrc(id), '')
 })
 
 test('扫码后仍有验证或探测失败时不宣告登录完成', async () => {
