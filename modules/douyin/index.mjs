@@ -11,14 +11,14 @@ const { profileToolVisible, profilePermits } = __lib('chat/access.js')
 export default {
   id: 'douyin',
   name: '刷抖音',
-  version: '2.4.0',
+  version: '2.5.0',
   api: 1,
   description: '用专用浏览器刷抖音：看推荐、点赞评论，把好玩的视频分享给主人，也能看别人发来的抖音链接。',
   tab: 'douyin',
   defaults: { ...SHARE_TEXT_DEFAULTS, ...COMMENT_REPLY_DEFAULTS },
   settings: [...SHARE_TEXT_SETTINGS, ...COMMENT_REPLY_SETTINGS],
   setup(api) {
-    const { hub, http } = api.core
+    const { hub, http, identity } = api.core
     // 主人的抖音号只由「核对」写入（面板存配置时不能直接改 secUid）
     const setOwner = (owner) => api.setConfig((cur) => ({ ...cur, douyin: { ...cur.douyin, owner } }))
     // 出站治理面：旧主仓没有 api.proactive 时为 undefined，duty 内部可选链降级回 hub.sendText。
@@ -49,19 +49,20 @@ export default {
     api.tool(({ chat, sessionId }) => {
       const cfg = api.config()
       if (!cfg.douyin.enabled || chat.kind === 'system') return []
+      const visible = (key) => profileToolVisible(cfg, key, chat, identity)
       // 执行时再查一遍权限（面板可能刚改过）
       const guarded = (key, run) => async (args) => {
         const c = api.config()
         if (!c.douyin.enabled) return { ok: false, message: '抖音没打开' }
-        const p = profilePermits(c, key, chat, hub.turnSendersAllOwner(sessionId))
+        const p = profilePermits(c, key, chat, hub.turnSendersAllOwner(sessionId), identity)
         if (!p.ok) return p
         return run(args)
       }
       const tools = []
-      if (profileToolVisible(cfg, 'douyinBrowse', chat)) {
+      if (visible('douyinBrowse')) {
         tools.push(defineTool({
           name: 'douyin_watch',
-          description: '打开一个抖音视频看看：读标题、分类、内容摘要和热评，还会真播放、截画面给你看，看完再聊。别人发来抖音链接（v.douyin.com 短链也行）时用。',
+          description: '打开一个抖音视频，获取标题、摘要、热评和原生视频画面描述。原生理解不可用时可返回播放器截图。别人发来抖音链接（含 v.douyin.com 短链）时用。',
           properties: { link: str('抖音视频链接或 v.douyin.com 短链') },
           required: ['link'],
           render: watchBlocks,
@@ -91,28 +92,28 @@ export default {
           execute: guarded('douyinBrowse', async () => dy.browse({ ownerAsked: hub.turnHasOwner(sessionId), report: chat })),
         }))
       }
-      if (profileToolVisible(cfg, 'douyinShareOwner', chat)) tools.push(defineTool({
+      if (visible('douyinShareOwner')) tools.push(defineTool({
         name: 'douyin_share_owner',
         description: '主人明确要求分享某个抖音视频给自己时用；link 填真实链接或视频 id。发到面板设置的抖音私信、QQ 或两边。',
         properties: { link: str('抖音视频链接或视频 id') },
         required: ['link'],
         execute: guarded('douyinShareOwner', ({ link }) => dy.shareVideo(String(link || ''))),
       }))
-      if (profileToolVisible(cfg, 'douyinDm', chat)) tools.push(defineTool({
+      if (visible('douyinDm')) tools.push(defineTool({
         name: 'douyin_send_dm',
         description: '主人明确要求你给某个抖音用户发私信时用。target 填对方的主页链接或抖音号，text 是要说的话（300 字以内）。只发给主人指定的人。',
         properties: { target: str('对方抖音主页链接或抖音号'), text: str('要说的话') },
         required: ['target', 'text'],
         execute: guarded('douyinDm', ({ target, text }) => dy.directDm({ target, text })),
       }))
-      if (profileToolVisible(cfg, 'douyinLike', chat)) tools.push(defineTool({
+      if (visible('douyinLike')) tools.push(defineTool({
         name: 'douyin_like',
         description: '给一个抖音视频点赞。有人明确让你点赞时用。link 填视频链接。',
         properties: { link: str('抖音视频链接') },
         required: ['link'],
         execute: guarded('douyinLike', ({ link }) => dy.likeVideo(String(link || ''))),
       }))
-      if (profileToolVisible(cfg, 'douyinComment', chat)) tools.push(defineTool({
+      if (visible('douyinComment')) tools.push(defineTool({
         name: 'douyin_comment',
         description: '在一个抖音视频下发评论。有人明确让你去评论时用。link 填视频链接，text 是评论内容（100 字以内）。',
         properties: { link: str('抖音视频链接'), text: str('评论内容') },

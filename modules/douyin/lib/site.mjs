@@ -229,20 +229,26 @@ export function createSite({ browser, log }) {
     if (!(await b.waitFor(scope(id), 12000))) throw new Error('视频没打开（可能删了或者是私密的）')
   }
 
-  /** 正在播的视频的画面区域（拿不到就截整页）。 */
-  async function videoBox() {
+  /** 截图优先裁到播放器。图集没有 video 元素时用对应作品的区域。 */
+  async function videoBox(id) {
     return b.evaluate(`(() => {
-      const list = [...document.querySelectorAll('video')].map((v) => ({ r: v.getBoundingClientRect() })).filter((x) => x.r.width >= 120 && x.r.height >= 120)
-      const pick = list.sort((a, c) => (c.r.width * c.r.height) - (a.r.width * a.r.height))[0]
-      if (!pick) return null
-      const r = pick.r
+      const root = ${id ? `document.querySelector(${JSON.stringify(scope(id))})` : 'document'};
+      if (!root) return null;
+      const players = Array.from(root.querySelectorAll('video'));
+      const boxes = (players.length || root === document ? players : [root])
+        .map((player) => player.getBoundingClientRect())
+        .filter((box) => box.width >= 120 && box.height >= 120);
+      const r = boxes.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      if (!r) return null;
       return { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: r.height }
     })()`).catch(() => null)
   }
 
-  /** 截一张画面（截视频区域，没有就整页）。返回 { data, mediaType, name, kb }，没截到返回 null。 */
-  async function frameShot(name = 'frame') {
-    const raw = await b.screenshot((await videoBox()) || undefined).catch(() => '')
+  /** 观看时只截对应作品。面板试拍未指定作品，可截当前页。 */
+  async function frameShot(name = 'frame', id) {
+    const box = await videoBox(id)
+    if (id && !box) return null
+    const raw = await b.screenshot(box || undefined).catch(() => '')
     const data = String(raw || '').replace(/^data:image\/png;base64,/, '')
     if (!data) return null
     return { data, mediaType: 'image/png', name, kb: Math.round((data.length * 3) / 4 / 1024) }
@@ -274,7 +280,7 @@ export function createSite({ browser, log }) {
     const frames = []
     for (let i = 0; i < n; i++) {
       await sleep(Math.max(600, step))
-      const f = await frameShot(`${name}-${i + 1}`)
+      const f = await frameShot(`${name}-${i + 1}`, id)
       if (f) frames.push(f)
     }
     await sleep(Math.max(0, ms - step * n)) // 剩下的停够时长

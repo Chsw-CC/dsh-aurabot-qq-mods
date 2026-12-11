@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { makeFakeApi, setupModule } from '../../../test/kit.mjs'
 
 let site
 let browser
@@ -1007,6 +1008,11 @@ test('原生看视频：成功用描述，接口拒绝则把同一个视频的�
   assert.match(decision.prompt, /杯子上画着绿色星星/)
   assert.match(decision.prompt, /第 1~3 张是【2】的画面/)
   assert.deepEqual(decision.opts.images.map((image) => image.name), ['v2-1', 'v2-2', 'v2-3'])
+
+  const watch = await dy.watch(ids[0])
+  assert.equal(watch.ok, true)
+  assert.match(watch.message, /杯子上画着绿色星星/)
+  assert.equal(watch.frames.length, 0)
 })
 
 test('原生关闭或超时长时，截图照常进入决策且不读取视频直链', async () => {
@@ -1029,6 +1035,32 @@ test('画面：shotsBrowse=0 就不截，模型只看文字（不硬塞图）', 
   const t = turns.find((x) => x.name === 'douyin')
   assert.equal(t.opts.images, undefined)
   assert.doesNotMatch(t.prompt, /截图/)
+})
+
+test('主人私聊挂载观看工具，执行时再次校验主人身份', async (t) => {
+  const ownerQQ = '10000001'
+  const cfg = normalize({ ownerQQ, douyin: { enabled: true } })
+  const fake = makeFakeApi({ id: 'douyin', config: cfg })
+  let allOwner = false
+  fake.api.core.hub = { turnSendersAllOwner: () => allOwner }
+  fake.api.core.identity = {
+    owner: () => 'owner-person',
+    accountOn: (person, platform) => person === 'owner-person' && platform === 'qq' ? ownerQQ : '',
+  }
+  const { exports: dy } = await setupModule(new URL('../index.mjs', import.meta.url), fake.api)
+  t.after(async () => {
+    await dy.dispose()
+    fake.cleanup()
+  })
+  const chat = { kind: 'private', chatId: `private:${ownerQQ}`, platform: 'qq', userId: ownerQQ }
+  const controls = { chat, level: 'full', sessionId: 'test-session' }
+  const watch = fake.toolDefs(controls).find((tool) => tool.name === 'douyin_watch')
+  assert.ok(watch)
+  const stranger = { kind: 'private', chatId: 'private:10000002', platform: 'qq', userId: '10000002' }
+  assert.ok(!fake.toolDefs({ ...controls, chat: stranger }).some((tool) => tool.name === 'douyin_watch'))
+  assert.match((await watch.execute({ link: '' })).message, /只有主人/)
+  allOwner = true
+  assert.match((await watch.execute({ link: '' })).message, /没认出抖音视频链接/)
 })
 
 test('画面：别人发来链接，她真播放，截图随结果带回来', async () => {

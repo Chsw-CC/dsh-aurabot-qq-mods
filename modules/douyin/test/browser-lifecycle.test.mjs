@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, writeFileSync, symlinkSync, lstatSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { createBrowser, connectCdp, findBrowser } from '../lib/browser.mjs'
 import { createSite } from '../lib/site.mjs'
 
@@ -459,6 +460,38 @@ test('登录动作进行中和最近五分钟保护浏览器；轮询、显示�
   clock++
   await dy.tick()
   assert.equal(closes, 1)
+})
+
+test('播放器连播切走时，不把下一条视频的画面当成当前视频', async () => {
+  const id = '7000000000000000001'
+  const selector = `[data-e2e="feed-active-video"][data-e2e-vid="${id}"]`
+  const expectedBox = { x: 50, y: 80, width: 300, height: 400 }
+  const video = { getBoundingClientRect: () => expectedBox }
+  const player = { querySelectorAll: () => [video] }
+  let active = true
+  let screenshots = 0
+  const document = {
+    querySelector: (value) => value === selector && active ? player : null,
+    querySelectorAll: () => [{ getBoundingClientRect: () => ({ x: 0, y: 0, width: 700, height: 700 }) }],
+  }
+  const site = createSite({ browser: {
+    evaluate: async (expression) => expression.includes('captcha_container') ? '' : runInNewContext(expression, { document }),
+    waitFor: async () => true,
+    screenshot: async (box) => {
+      screenshots++
+      assert.deepEqual({ ...box }, expectedBox)
+      return 'data:image/png;base64,frame'
+    },
+  } })
+  const frames = await site.watch(id, 650, { shots: 1 })
+  assert.equal(frames.length, 1)
+  document.querySelector = (value) => {
+    const element = value === selector && active ? player : null
+    if (element) active = false
+    return element
+  }
+  assert.deepEqual(await site.watch(id, 650, { shots: 1 }), [])
+  assert.equal(screenshots, 1)
 })
 
 test('扫码后仍有验证或探测失败时不宣告登录完成', async () => {

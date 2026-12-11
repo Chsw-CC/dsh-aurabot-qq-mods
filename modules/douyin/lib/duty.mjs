@@ -747,7 +747,7 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
     return resolveShort(id.short).catch(() => '')
   }
 
-  /** 她看一个视频（别人发来的链接）：真的点开播一会儿，模型能看图就截几张画面，返回给她看的内容（含帧）。 */
+  /** 播放别人发来的视频。整段视频理解失败时返回播放器截图。 */
   async function watch(link) {
     const id = await idOf(link)
     if (!id) return { ok: false, message: '没认出抖音视频链接' }
@@ -762,6 +762,7 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
         frames = ((await framesWanted()) && opt.share ? await site.watch(id, 6000, { shots: opt.share, name: 'share' }) : []) || []
       } catch (error) { log.debug('链接视频的画面没截成：', error.message) }
       const vtext = await seeVideo(v)
+      if (vtext) frames = []
       memory?.addEvent?.({ text: `看了别人发来的抖音视频《${v.title}》`, tags: ['抖音'], importance: 0.4 })
       record(s, { kind: 'look', awemeId: id, title: v.title, author: v.author })
       return { ok: true, message: digestOf(v, comments) + (vtext ? `\n画面（视频理解）：${clip(vtext, 600)}` : '') + (frames.length ? `\n（附了 ${frames.length} 张这个视频的画面截图）` : ''), awemeId: id, title: v.title, frames }
