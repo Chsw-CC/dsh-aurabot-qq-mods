@@ -9,7 +9,10 @@ const { permOf } = __lib('chat/access.js')
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { writeFile, rm } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { createBrowser } from './browser.mjs'
 import { createSite, findAwemeId, resolveShort, digestOf, videoLink } from './site.mjs'
 import { normalizeShareTextOptions } from './share-settings.mjs'
@@ -248,41 +251,64 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
   /** 原生视频理解的提示词：只写看得见的东西，别脑补剧情。 */
   const SEE_PROMPT = '把你在视频里看到的东西如实记下来：场景、人物、物体、动作、画面里的文字 / 字幕条 / 贴纸。不要猜剧情，不要编造没出现的内容，不要发表感想。用 3~6 句中文写。'
 
-  /** 把视频直链下载成临时 mp4（60MB 上限）。 */
-  async function downloadVideo(url) {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://www.douyin.com/' },
-      signal: AbortSignal.timeout(90_000),
+  /** 流式下载，响应未提供 Content-Length 时也执行大小上限。 */
+  async function downloadVideo(url, file) {
+    const { fetchGuarded } = __lib('core/net.js')
+    const maxBytes = 60 * 1024 * 1024
+    const signal = AbortSignal.timeout(90_000)
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Referer: 'https://www.douyin.com/',
+    }
+    const response = await fetchGuarded(url, {
+      fetchImpl: async (target, options) => {
+        const res = await fetch(target, { ...options, headers, signal })
+        if (res.status >= 300 && res.status < 400) await res.body?.cancel()
+        return res
+      },
     })
-    if (!res.ok) throw new Error(`下载视频失败 HTTP ${res.status}`)
-    const len = Number(res.headers.get('content-length')) || 0
-    if (len > 60 * 1024 * 1024) throw new Error('视频超过 60MB')
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length < 1024 || buf.length > 60 * 1024 * 1024) throw new Error('视频大小不合适')
-    const file = join(tmpdir(), `dy-video-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`)
-    await writeFile(file, buf)
-    return file
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      throw new Error(`下载视频失败 HTTP ${response.status}`)
+    }
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+      await response.body.cancel()
+      throw new Error('视频超过 60MB')
+    }
+    let size = 0
+    await pipeline(Readable.fromWeb(response.body), async function* (chunks) {
+      for await (const chunk of chunks) {
+        size += chunk.length
+        if (size > maxBytes) throw new Error('视频超过 60MB')
+        yield chunk
+      }
+    }, createWriteStream(file, { flags: 'wx' }), { signal })
+    if (size < 1024) throw new Error('下载的视频文件不完整')
   }
 
-  /** 路线 A：整段视频交 video-understand 的原生视频 API（模块要开 nativeEnabled、配好 key）。拿不到就返回 ''，由调用方走截图兜底。 */
-  async function seeVideo(awemeId) {
-    let file = ''
+  /** 整段视频走原生 API；失败时保留播放器已经截到的画面。 */
+  async function seeVideo(video) {
+    const settings = getConfig().ext?.['video-understand']
+    if (video.isImages || !settings?.nativeEnabled || !settings.nativeApiKey) return ''
+    const limit = Number(settings.maxDurationSec ?? 7200)
+    if (limit > 0 && video.duration > limit) return ''
+    let dir
     try {
-      const vu = typeof use === 'function' ? use('video-understand') : null
-      if (!vu || typeof vu.understand !== 'function') return ''
-      const src = await site.videoSrc(awemeId).catch(() => '')
-      if (!src) return '' // blob: 之类的直链拿不走
-      file = await downloadVideo(src)
-      const r = await vu.understand({ path: file }, { native: true, visual: true, preferSubtitle: false, preferAsr: false, prompt: SEE_PROMPT })
-      const t = r && r.transcript
-      if (t && t.source === 'native' && t.text) return String(t.text).trim()
-      const vd = r && r.visual && r.visual.description
-      return vd ? String(vd).trim() : ''
+      const vu = use?.('video-understand')
+      if (typeof vu?.understand !== 'function') return ''
+      const src = await site.videoSrc(video.awemeId)
+      if (!src) return ''
+      dir = await mkdtemp(join(tmpdir(), 'aurabot-douyin-video-'))
+      const file = join(dir, 'video.mp4')
+      await downloadVideo(src, file)
+      const result = await vu.understand({ path: file }, { native: true, visual: false, preferSubtitle: false, preferAsr: false, prompt: SEE_PROMPT })
+      const transcript = result?.transcript
+      return transcript?.source === 'native' ? String(transcript.text || '').trim() : ''
     } catch (error) {
       log.debug('原生视频理解没拿到，退回截图：', error.message)
       return ''
     } finally {
-      if (file) await rm(file, { force: true }).catch(() => {})
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
     }
   }
 
@@ -568,7 +594,7 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
         try {
           const comments = await site.comments(v.awemeId).catch(() => [])
           const frames = await site.watch(v.awemeId, between(c.dwellMin, c.dwellMax) * 1000, { shots: per[i] || 0, name: `v${i + 1}` })
-          const vtext = await seeVideo(v.awemeId) // 路线 A：整段视频交原生视频 API 看画面；成功就不再走截图
+          const vtext = await seeVideo(v)
           looked.push({ v, comments, frames: frames || [], vtext })
           s.watched++
           s.seen = [...s.seen.filter((x) => x !== v.awemeId), v.awemeId].slice(-500)
@@ -735,7 +761,7 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
       try {
         frames = ((await framesWanted()) && opt.share ? await site.watch(id, 6000, { shots: opt.share, name: 'share' }) : []) || []
       } catch (error) { log.debug('链接视频的画面没截成：', error.message) }
-      const vtext = await seeVideo(id) // 路线 A：整段视频交原生视频 API 看画面（截图照上面的开关截，用于发图）
+      const vtext = await seeVideo(v)
       memory?.addEvent?.({ text: `看了别人发来的抖音视频《${v.title}》`, tags: ['抖音'], importance: 0.4 })
       record(s, { kind: 'look', awemeId: id, title: v.title, author: v.author })
       return { ok: true, message: digestOf(v, comments) + (vtext ? `\n画面（视频理解）：${clip(vtext, 600)}` : '') + (frames.length ? `\n（附了 ${frames.length} 张这个视频的画面截图）` : ''), awemeId: id, title: v.title, frames }

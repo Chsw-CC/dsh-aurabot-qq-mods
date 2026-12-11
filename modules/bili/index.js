@@ -19,7 +19,7 @@ export default {
   defaults: {
     selfName: '',   // 她自己叫什么（圈地自萌判邀请时用）；留空用主人昵称，再兜底「她」
   },
-  files: ['lib/duty.js', 'lib/api.js', 'lib/vision.js', 'lib/shots.js', 'lib/danmaku.js', 'lib/danmaku-panel.js', 'lib/login-pause.js', 'lib/style-guard.js', 'lib/storyboard.js', 'lib/verify.js', 'lib/history.js', 'lib/_core.js', 'lib/_reply.js', 'lib/_access.js', 'lib/_llm.js', 'lib/_img.js', 'lib/_net.js'],
+  files: ['lib/duty.js', 'lib/api.js', 'lib/vision.js', 'lib/native-vision.js', 'lib/shots.js', 'lib/danmaku.js', 'lib/danmaku-panel.js', 'lib/login-pause.js', 'lib/style-guard.js', 'lib/storyboard.js', 'lib/verify.js', 'lib/history.js', 'lib/_core.js', 'lib/_reply.js', 'lib/_access.js', 'lib/_llm.js', 'lib/_img.js', 'lib/_net.js'],
   setup(api) {
     const { hub, http } = api.core
     const lastImage = new Map() // chatId → 最近一张图的网址（给 bili_set_avatar 的 last 用）
@@ -31,6 +31,7 @@ export default {
     const danmaku = createDanmaku(api)
     const bili = createBili({
       getConfig: api.config, hub, memory: api.lazy('memory'), log: api.log, dsh: api.dsh,
+      useVideoUnderstand: () => api.use?.('video-understand'),
       afterBrowse: danmaku.afterBrowse,
     })
     api.every(60_000, () => bili.tick(), '刷B站')

@@ -283,8 +283,10 @@ export function createSite({ browser, log }) {
 
   /** 播放页 <video> 的视频直链（currentSrc）。blob: 等拿不走的返回空串，交给调用方走截图兜底。 */
   async function videoSrc(id) {
-    const sel = JSON.stringify(scope(id) + ' video')
-    const src = await b.evaluate(`(() => { const v = document.querySelector(${sel}); return (v && (v.currentSrc || v.src)) || '' })()`).catch(() => '')
+    const selector = scope(id) + ' video'
+    await openVideo(id)
+    if (!(await b.waitFor(selector, 5000))) return ''
+    const src = await b.evaluate(`document.querySelector(${JSON.stringify(selector)})?.currentSrc || ''`).catch(() => '')
     return /^https?:\/\//.test(String(src)) ? String(src) : ''
   }
 

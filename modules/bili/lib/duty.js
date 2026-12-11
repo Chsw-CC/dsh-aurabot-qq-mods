@@ -43,7 +43,7 @@ export function digestOf(v, { subtitle = '', comments = [], vision = '' } = {}) 
   ].filter(Boolean).join('\n')
 }
 
-export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vision: see = lookWithVision, afterBrowse }) {
+export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vision: see = lookWithVision, useVideoUnderstand, afterBrowse }) {
   const cfg = () => getConfig().bili
   const api = injected || createBiliApi({ getCookie: () => cfg().cookie, log, getThrottle: () => cfg().throttledMs })
   const shots = createShotStore({ max: () => getConfig().bili.shotLibrary })
@@ -399,7 +399,7 @@ export function createBili({ getConfig, hub, memory, log, dsh, api: injected, vi
     const c = cfg()
     if (c.vision) {
       try {
-        const r = await see({ dsh, api, info, getConfig, log })
+        const r = await see({ dsh, api, info, getConfig, log, useVideoUnderstand })
         vision = r.text || ''
         if (vision) log.debug(`看了《${info.title}》的画面：${vision.slice(0, 40)}…`)
         // 抽到的帧顺手存进截图库：之后她自己发、或主人让她挑一张发

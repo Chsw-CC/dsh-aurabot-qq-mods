@@ -2,7 +2,7 @@
 // 在 QQ 上分享）、主人让她点赞评论、打开面板不启动浏览器（#4）。
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -122,10 +122,11 @@ test('配置：总开关默认关；只剩 4 项权限且默认仅主人；1.0.x
 })
 
 /** 假的抖音网页：记下每次点赞 / 评论落在哪个视频上。 */
-function fakeSite({ feed = [], loggedIn = true, verify = '', likeError = null, commentError = null, liked = new Set(), mentionFails = false, shareFails = false, chat = [] } = {}) {
+function fakeSite({ feed = [], loggedIn = true, verify = '', likeError = null, commentError = null, liked = new Set(), mentionFails = false, shareFails = false, chat = [], videoSrc } = {}) {
   const calls = { ensure: 0, watch: [], like: [], comment: [], share: [], feed: 0, dms: 0, dm: [], dmUid: '', dmSecUid: '', dmFail: 0, dmUncertain: 0, replies: [], replyList: [], commentFail: 0 }
   return {
     calls,
+    videoSrc,
     ensure: async () => { calls.ensure++; return { ok: true } },
     self: async () => (loggedIn ? { secUid: 'MS4wSELF', nickname: '她的小号' } : null),
     verify: async () => verify,
@@ -171,7 +172,7 @@ function fakeSite({ feed = [], loggedIn = true, verify = '', likeError = null, c
 }
 
 let n = 0
-function setup({ decisions = [], cfgOver = {}, douyinOver = {}, siteOpts = {}, settingsOver = {}, now, onWait = () => {}, owner, turn, commentTurn, proactive } = {}) {
+function setup({ decisions = [], cfgOver = {}, douyinOver = {}, siteOpts = {}, settingsOver = {}, now, onWait = () => {}, owner, turn, commentTurn, proactive, use } = {}) {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-douyin-' + n++ + '-'))
   const sent = []
   const events = []
@@ -198,7 +199,7 @@ function setup({ decisions = [], cfgOver = {}, douyinOver = {}, siteOpts = {}, s
   // 传了 proactive 就装一个假治理面（旧主仓没有这一层时不传，走降级路径）
   const face = proactive ? { submit: async (args) => { submitted.push(args); return proactive(args) } } : undefined
   const settings = { ...settingsOver }
-  const dy = duty.createDouyin({ getConfig: () => cfg, getSettings: () => settings, setOwner: (o) => { owners.push(o); cfg.douyin.owner = o }, hub, memory, log: { info() {}, warn() {}, debug() {} }, site: fs, wait: async (ms) => { waits.push(ms); onWait(ms) }, ...(face ? { proactive: face } : {}), ...(now ? { now } : {}) })
+  const dy = duty.createDouyin({ getConfig: () => cfg, getSettings: () => settings, setOwner: (o) => { owners.push(o); cfg.douyin.owner = o }, hub, memory, log: { info() {}, warn() {}, debug() {} }, site: fs, use, wait: async (ms) => { waits.push(ms); onWait(ms) }, ...(face ? { proactive: face } : {}), ...(now ? { now } : {}) })
   return { dy, fs, hub, memory, sent, events, prompts, turns, cfg, waits, owners, pushed, submitted }
 }
 
@@ -967,6 +968,59 @@ test('画面：刷一轮把截图交给模型，prompt 里标好第几张到第�
   assert.match(t.prompt, /第 1~3 张是【1】的画面/)
   assert.match(t.prompt, /第 4~5 张是【2】的画面/)
   assert.match(t.prompt, /第 6~7 张是【3】的画面/)
+})
+
+test('原生看视频：成功用描述，接口拒绝则把同一个视频的截图交给决策轮', async (t) => {
+  const ids = ['7000000000000000001', '7000000000000000003']
+  const seen = []
+  const uploads = []
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push({ url, referer: options.headers.Referer })
+    return new Response(Buffer.alloc(2048))
+  })
+  const { dy, turns } = setup({
+    decisions: [{ i: 1 }, { i: 2 }],
+    cfgOver: { model: { vision: 'on' }, ext: { 'video-understand': { nativeEnabled: true, nativeApiKey: 'test-key', maxDurationSec: 90 } } },
+    siteOpts: { feed: ids.map((id) => aweme(id)), videoSrc: async (id) => { seen.push(id); return `https://8.8.8.8/${id}.mp4` } },
+    use: (id) => {
+      assert.equal(id, 'video-understand')
+      return { understand: async ({ path }, options) => {
+        uploads.push({ path, options, size: statSync(path).size })
+        if (uploads.length === 2) throw new Error('HTTP 429: insufficient_quota')
+        return { transcript: { source: 'native', text: '杯子上画着绿色星星。' } }
+      } }
+    },
+  })
+  assert.equal((await dy.run({ force: true })).ok, true)
+  assert.deepEqual(seen, ids)
+  assert.deepEqual(requests.map((request) => request.referer), ['https://www.douyin.com/', 'https://www.douyin.com/'])
+  assert.equal(uploads.length, 2)
+  for (const upload of uploads) {
+    assert.equal(upload.size, 2048)
+    assert.equal(upload.options.native, true)
+    assert.equal(upload.options.visual, false)
+    assert.equal(upload.options.preferAsr, false)
+    assert.equal(existsSync(upload.path), false)
+  }
+  const decision = turns.find((turn) => turn.name === 'douyin')
+  assert.match(decision.prompt, /杯子上画着绿色星星/)
+  assert.match(decision.prompt, /第 1~3 张是【2】的画面/)
+  assert.deepEqual(decision.opts.images.map((image) => image.name), ['v2-1', 'v2-2', 'v2-3'])
+})
+
+test('原生关闭或超时长时，截图照常进入决策且不读取视频直链', async () => {
+  const srcReads = []
+  for (const settings of [{ nativeEnabled: false }, { nativeEnabled: true, maxDurationSec: 30 }]) {
+    const { dy, turns } = setup({
+      decisions: [{ i: 1 }],
+      cfgOver: { model: { vision: 'on' }, ext: { 'video-understand': { nativeApiKey: 'test-key', ...settings } } },
+      siteOpts: { feed: [aweme('7000000000000000001')], videoSrc: async (id) => { srcReads.push(id); return '' } },
+    })
+    assert.equal((await dy.run({ force: true })).ok, true)
+    assert.equal(turns.find((turn) => turn.name === 'douyin').opts.images.length, 3)
+  }
+  assert.deepEqual(srcReads, [])
 })
 
 test('画面：shotsBrowse=0 就不截，模型只看文字（不硬塞图）', async () => {

@@ -1,94 +1,93 @@
-// 原生视频理解（路线 A）的单测：假 ffmpeg + 假接口，验证配置门槛、请求体形状、失败一律返回 '' 走兜底。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { nativeVideoDigest, NATIVE_SEE_PROMPT } from '../lib/native-vision.js'
+import { lookWithVision } from '../lib/vision.js'
 
-const cfg = (o = {}) => ({
-  nativeEnabled: true,
-  nativeBaseUrl: 'https://api.example.com/v1',
-  nativeApiKey: 'sk-test',
-  nativeModel: 'test-video-model',
-  ...o,
-})
+const settings = { nativeEnabled: true, nativeApiKey: 'test-key', maxDurationSec: 60 }
+const video = { bvid: 'BV1xx411c7mD', cid: 1, duration: 20 }
+const url = 'https://cdn.example.test/stream.m4s'
+const stream = { video: [{ baseUrl: url, codecs: 'avc', width: 640 }] }
 
-/** 假 ffmpeg：把输出文件写出来，exit 0。 */
 function fakeSpawn(bytes = 2048) {
   return (_cmd, args) => {
-    writeFileSync(args[args.length - 1], Buffer.alloc(bytes, 7))
-    return {
-      stderr: { on() {} },
-      on(ev, cb) { if (ev === 'close') setImmediate(() => cb(0)) },
-      kill() {},
-    }
+    writeFileSync(args.at(-1), Buffer.alloc(bytes))
+    const proc = new EventEmitter()
+    queueMicrotask(() => proc.emit('close', 0))
+    return proc
   }
 }
 
-const okFetch = (message) => {
+function upload(overrides = {}) {
+  return nativeVideoDigest({ settings, info: video, url, ffmpeg: 'ffmpeg', spawnImpl: fakeSpawn(), ...overrides })
+}
+
+test('关闭原生路线、缺少密钥、时长未知或超限时跳过下载', async () => {
   const calls = []
-  const fn = async (url, init) => {
-    calls.push({ url, init })
-    return { ok: true, json: async () => ({ choices: [{ message }] }) }
+  const deps = { useVideoUnderstand: () => { calls.push('module'); return {} }, spawnImpl: () => calls.push('download') }
+  assert.equal(await upload({ ...deps, settings: { ...settings, nativeEnabled: false } }), '')
+  assert.equal(await upload({ ...deps, settings: { ...settings, nativeApiKey: '' } }), '')
+  assert.equal(await upload({ ...deps, info: { ...video, duration: 61 } }), '')
+  assert.equal(await upload({ ...deps, info: {} }), '')
+  assert.deepEqual(calls, [])
+})
+
+test('带 CDN Referer 下载整段视频，交给视频理解模块并清理临时文件', async () => {
+  let args, file
+  const text = await upload({
+    spawnImpl: (bin, argv) => { args = argv; return fakeSpawn()(bin, argv) },
+    useVideoUnderstand: () => ({ understand: async (input, options) => {
+      file = input.path
+      assert.equal(statSync(file).size, 2048)
+      assert.deepEqual(options, { native: true, visual: false, preferSubtitle: false, preferAsr: false, prompt: NATIVE_SEE_PROMPT })
+      return { transcript: { source: 'native', text: '墙上写着「营业中」。' } }
+    } }),
+  })
+  assert.equal(text, '墙上写着「营业中」。')
+  assert.equal(args[args.indexOf('-i') + 1], url)
+  assert.match(args[args.indexOf('-headers') + 1], /Referer: https:\/\/www\.bilibili\.com\/\r\n/)
+  assert.ok(!args.includes('-t'))
+  assert.equal(existsSync(file), false)
+})
+
+test('原生接口拒绝、模块缺失或文件超限时交还给抽帧路线', async () => {
+  let file
+  const useVideoUnderstand = () => ({ understand: async (input) => {
+    file = input.path
+    throw new Error('HTTP 429')
+  } })
+  assert.equal(await upload({ useVideoUnderstand }), '')
+  assert.equal(existsSync(file), false)
+  assert.equal(await upload({ useVideoUnderstand, maxBytes: 1024 }), '')
+  assert.equal(await upload({ useVideoUnderstand: () => null }), '')
+})
+
+test('原生失败仍返回画面，抽帧不重复请求 playurl', async () => {
+  let playRequests = 0
+  const frame = Buffer.from('frame')
+  const result = await lookWithVision({
+    dsh: {}, info: video, getConfig: () => ({ bili: { vision: true, visionFrames: 1 }, ext: { 'video-understand': settings } }),
+    api: { playurl: async () => { playRequests++; return stream } }, useVideoUnderstand: () => null,
+    deps: { findFfmpeg: () => 'ffmpeg', assertPublicUrl: async () => {}, canSeeImages: async () => true,
+      nativeVideoDigest: async () => '', grabFrame: async () => frame, describeFrames: async () => { throw new Error('不支持图像描述') } },
+  })
+  assert.equal(playRequests, 1)
+  assert.equal(result.text, '')
+  assert.deepEqual(result.frames.map((f) => f.buf), [frame])
+})
+
+test('分段 durl 走抽帧，原生成功才替换抽帧描述', async () => {
+  let nativeCalls = 0
+  const common = {
+    dsh: {}, info: video, getConfig: () => ({ bili: { vision: true, visionFrames: 1 }, ext: { 'video-understand': settings } }),
+    useVideoUnderstand: () => null,
+    deps: { findFfmpeg: () => 'ffmpeg', assertPublicUrl: async () => {}, canSeeImages: async () => true,
+      nativeVideoDigest: async () => { nativeCalls++; return '原生画面' }, grabFrame: async () => Buffer.from('frame'), describeFrames: async () => '抽帧画面' },
   }
-  fn.calls = calls
-  return fn
-}
-
-test('原生路线：没开开关 / 没配 key 直接跳过，接口都不会打', async () => {
-  let called = 0
-  const fetchImpl = async () => { called++; return { ok: true, json: async () => ({}) } }
-  assert.equal(await nativeVideoDigest({ settings: {}, url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl, spawnImpl: fakeSpawn() }), '')
-  assert.equal(await nativeVideoDigest({ settings: cfg({ nativeEnabled: false }), url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl, spawnImpl: fakeSpawn() }), '')
-  assert.equal(await nativeVideoDigest({ settings: cfg({ nativeApiKey: '' }), url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl, spawnImpl: fakeSpawn() }), '')
-  assert.equal(called, 0)
-})
-
-test('原生路线：超过 maxDurationSec 的不下载不调接口', async () => {
-  let called = 0
-  const fetchImpl = async () => { called++; return { ok: true, json: async () => ({}) } }
-  const r = await nativeVideoDigest({ settings: cfg({ maxDurationSec: 600 }), info: { duration: 601 }, url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl, spawnImpl: fakeSpawn() })
-  assert.equal(r, '')
-  assert.equal(called, 0)
-})
-
-test('原生路线：成功返回理解文本，请求体是 video_url 块 + 提示词', async () => {
-  const fetchImpl = okFetch({ content: '画面里一个人在猫咖撸猫，墙上写着「营业中」。' })
-  const r = await nativeVideoDigest({ settings: cfg(), info: { duration: 30 }, url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl, spawnImpl: fakeSpawn() })
-  assert.equal(r, '画面里一个人在猫咖撸猫，墙上写着「营业中」。')
-  const { url, init } = fetchImpl.calls[0]
-  assert.equal(url, 'https://api.example.com/v1/chat/completions')
-  assert.equal(init.headers.Authorization, 'Bearer sk-test')
-  const body = JSON.parse(init.body)
-  assert.equal(body.model, 'test-video-model')
-  assert.equal(body.messages[0].content[0].type, 'video_url')
-  assert.match(body.messages[0].content[0].video_url.url, /^data:video\/mp4;base64,/)
-  assert.equal(body.messages[0].content[1].text, NATIVE_SEE_PROMPT)
-})
-
-test('原生路线：content 为空时退回 reasoning_content', async () => {
-  const fetchImpl = okFetch({ content: null, reasoning_content: '（推理）黑板上写着 X7K9。' })
-  const r = await nativeVideoDigest({ settings: cfg(), url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl, spawnImpl: fakeSpawn() })
-  assert.equal(r, '（推理）黑板上写着 X7K9。')
-})
-
-test('原生路线：接口报错 / 文件不合格都返回空串，不抛给调用方', async () => {
-  const badFetch = async () => ({ ok: false, status: 500 })
-  assert.equal(await nativeVideoDigest({ settings: cfg(), url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl: badFetch, spawnImpl: fakeSpawn() }), '')
-  // 输出太小（坏流）
-  assert.equal(await nativeVideoDigest({ settings: cfg(), url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl: okFetch({ content: 'x' }), spawnImpl: fakeSpawn(16) }), '')
-  // 输出超体积上限
-  assert.equal(await nativeVideoDigest({ settings: cfg(), url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl: okFetch({ content: 'x' }), spawnImpl: fakeSpawn(4096), maxBytes: 1024 }), '')
-  // ffmpeg 起不来
-  const boomSpawn = () => { throw new Error('spawn ENOENT') }
-  assert.equal(await nativeVideoDigest({ settings: cfg(), url: 'https://cdn/x.m4s', ffmpeg: '', fetchImpl: okFetch({ content: 'x' }), spawnImpl: boomSpawn }), '')
-})
-
-test('原生路线：maxDurationSec 会带上 -t 把下载量也砍住', async () => {
-  let args = null
-  const spySpawn = (_cmd, a) => { args = a; return fakeSpawn()(_cmd, a) }
-  await nativeVideoDigest({ settings: cfg({ maxDurationSec: 300 }), info: { duration: 280 }, url: 'https://cdn/x.m4s', ffmpeg: 'ffmpeg', fetchImpl: okFetch({ content: '好' }), spawnImpl: spySpawn })
-  const i = args.indexOf('-t')
-  assert.ok(i > 0 && args[i + 1] === '300')
-  assert.equal(args[args.indexOf('-i') + 1], 'https://cdn/x.m4s')
-  assert.match(args[args.indexOf('-headers') + 1], /Referer: https:\/\/www\.bilibili\.com\//)
+  const segments = { durl: [{ url, length: 10000 }, { url: url + '?part=2', length: 10000 }] }
+  assert.equal((await lookWithVision({ ...common, api: { playurl: async () => segments } })).text, '抽帧画面')
+  assert.equal(nativeCalls, 0)
+  assert.deepEqual(await lookWithVision({ ...common, api: { playurl: async () => stream } }), { text: '原生画面', frames: [] })
+  assert.equal(nativeCalls, 1)
 })
