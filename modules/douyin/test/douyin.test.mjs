@@ -978,7 +978,9 @@ test('原生看视频：成功用描述，接口拒绝则把同一个视频的�
   const requests = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests.push({ url, referer: options.headers.Referer })
-    return new Response(Buffer.alloc(2048))
+    const body = Buffer.alloc(2048)
+    body.write('ftypisom', 4, 'ascii')
+    return new Response(body)
   })
   const { dy, turns } = setup({
     decisions: [{ i: 1 }, { i: 2 }],

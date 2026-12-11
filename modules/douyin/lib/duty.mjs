@@ -294,6 +294,11 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
       }
     }, createWriteStream(file, { flags: 'wx' }), { signal })
     if (size < 1024) throw new Error('下载的视频文件不完整')
+    const handle = await open(file, 'r')
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(12))
+      if (bytesRead < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') throw new Error('播放地址未返回 MP4 文件')
+    } finally { await handle.close() }
   }
 
   // 复用宿主的视频抽帧。旧宿主没有这套能力时保留播放器截图。
@@ -308,11 +313,6 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
   }
 
   async function framesFromFile(file, readFrame, span, shots, name) {
-    const handle = await open(file, 'r')
-    try {
-      const { buffer, bytesRead } = await handle.read(Buffer.alloc(12))
-      if (bytesRead < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') return []
-    } finally { await handle.close() }
     const frames = []
     for (let i = 0; i < shots; i++) {
       const jpeg = await readFrame(file, span * (i + 1) / (shots + 1))

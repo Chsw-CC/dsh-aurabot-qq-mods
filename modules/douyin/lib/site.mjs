@@ -182,8 +182,12 @@ export function createSite({ browser, log }) {
     return (j.aweme_list || []).map(normalizeAweme).filter(Boolean)
   }
 
+  async function playbackDetail(id) {
+    return (await api('/aweme/v1/web/aweme/detail/', { aweme_id: id })).aweme_detail
+  }
+
   async function detail(id) {
-    const v = normalizeAweme((await api('/aweme/v1/web/aweme/detail/', { aweme_id: id })).aweme_detail)
+    const v = normalizeAweme(await playbackDetail(id))
     if (!v) throw new Error('这个视频打不开（删了、私密或者是直播）')
     return v
   }
@@ -295,10 +299,22 @@ export function createSite({ browser, log }) {
     await openVideo(id)
     const expression = `document.querySelector(${JSON.stringify(scope(id) + ' video')})?.currentSrc || ''`
     const deadline = Date.now() + 5000
+    let src = ''
     while (Date.now() < deadline) {
-      const src = await b.evaluate(expression, Math.max(1, deadline - Date.now())).catch(() => '')
-      if (src) return /^https?:\/\//.test(src) ? src : ''
+      src = await b.evaluate(expression, Math.max(1, deadline - Date.now())).catch(() => '')
+      if (src) break
       await sleep(150)
+    }
+    if (/^https?:\/\//.test(src)) return src
+    if (!/^blob:/.test(src)) return ''
+
+    // MSE 播放器给的是浏览器内的 blob 地址，改用同一作品详情返回的 CDN 播放地址。
+    const item = await playbackDetail(id).catch(() => null)
+    if (String(item?.aweme_id) !== String(id)) return ''
+    for (const address of [item.video?.play_addr_h264, item.video?.play_addr]) {
+      if (!Array.isArray(address?.url_list)) continue
+      const cdn = address.url_list.find((url) => typeof url === 'string' && /^https:\/\/(?:[a-z\d-]+\.)+douyinvod\.com\//i.test(url))
+      if (cdn) return cdn
     }
     return ''
   }

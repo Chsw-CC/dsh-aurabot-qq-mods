@@ -498,17 +498,32 @@ test('后台播放器还没渲染时也能读取当前视频直链', async () =>
   const id = '7000000000000000001'
   const scope = `[data-e2e="feed-active-video"][data-e2e-vid="${id}"]`
   const video = { currentSrc: 'https://cdn.example.test/clip.mp4', readyState: 0 }
+  const cdn = 'https://v11-weba.douyinvod.com/clip.mp4'
+  const detail = { aweme_id: id, video: { play_addr_h264: { url_list: ['https://v11-weba.douyinvod.com.example.test/other.mp4', cdn] } } }
+  let detailRequests = 0
   const document = { querySelector: (selector) => selector === scope ? {} : selector === `${scope} video` ? video : null }
   const site = createSite({ browser: {
-    evaluate: async (expression) => expression.includes('captcha_container') ? '' : runInNewContext(expression, { document }),
+    evaluate: async (expression) => {
+      if (expression.includes('captcha_container')) return ''
+      if (expression.includes('/aweme/v1/web/aweme/detail/')) {
+        assert.match(expression, new RegExp(`aweme_id=${id}`))
+        detailRequests++
+        return { status: 200, text: JSON.stringify({ aweme_detail: detail }) }
+      }
+      return runInNewContext(expression, { document })
+    },
     waitFor: async (selector) => {
       assert.equal(selector, scope, '只等作品打开，不等视频元素有可见尺寸')
       return true
     },
   } })
   assert.equal(await site.videoSrc(id), video.currentSrc)
+  assert.equal(detailRequests, 0, '播放器直链优先')
   video.currentSrc = 'blob:https://www.douyin.com/placeholder'
-  assert.equal(await site.videoSrc(id), '')
+  assert.equal(await site.videoSrc(id), cdn)
+  assert.equal(detailRequests, 1)
+  detail.aweme_id = '7000000000000000002'
+  assert.equal(await site.videoSrc(id), '', '其他作品的地址不能使用')
 })
 
 test('扫码后仍有验证或探测失败时不宣告登录完成', async () => {
