@@ -142,17 +142,17 @@ export async function lookWithVision({ dsh, api, info, getConfig, log, useVideoU
     playback ??= await api.playurl({ bvid: info.bvid, aid: info.aid, cid: info.cid })
     return playback
   } : null
-  const settings = full.ext?.['video-understand']
-  if (playurl && settings?.nativeEnabled && settings.nativeApiKey && useVideoUnderstand) {
+  if (playurl && useVideoUnderstand) {
     try {
+      const vu = useVideoUnderstand()
       const ffmpeg = (deps.findFfmpeg || findFfmpeg)(c.ffmpegPath)
-      if (ffmpeg) {
+      if (ffmpeg && typeof vu?.understand === 'function' && await vu.canWatchNative?.(info.duration)) {
         const streams = await playurl()
         // 分段 durl 的第一段不够代表整片。
         const url = pickVideoStream(streams?.video)?.baseUrl || (streams?.durl?.length === 1 ? streams.durl[0]?.url : '')
         if (url) {
           await (deps.assertPublicUrl || assertPublicUrl)(url)
-          const text = await (deps.nativeVideoDigest || nativeVideoDigest)({ settings, info, url, ffmpeg, log, useVideoUnderstand })
+          const text = await (deps.nativeVideoDigest || nativeVideoDigest)({ videoUnderstand: vu, url, ffmpeg, log })
           if (text) return { text, frames: [] }
         }
       }

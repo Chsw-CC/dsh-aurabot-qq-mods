@@ -984,11 +984,11 @@ test('原生看视频：成功用描述，接口拒绝则把同一个视频的�
   })
   const { dy, turns } = setup({
     decisions: [{ i: 1 }, { i: 2 }],
-    cfgOver: { model: { vision: 'on' }, ext: { 'video-understand': { nativeEnabled: true, nativeApiKey: 'test-key', maxDurationSec: 90 } } },
+    cfgOver: { model: { vision: 'on' } },
     siteOpts: { feed: ids.map((id) => aweme(id)), videoSrc: async (id) => { seen.push(id); return `https://8.8.8.8/${id}.mp4` } },
     use: (id) => {
       assert.equal(id, 'video-understand')
-      return { understand: async ({ path }, options) => {
+      return { canWatchNative: async () => true, understand: async ({ path }, options) => {
         uploads.push({ path, options, size: statSync(path).size })
         if (uploads.length === 2) throw new Error('HTTP 429: insufficient_quota')
         return { transcript: { source: 'native', text: '杯子上画着绿色星星。' } }
@@ -1017,18 +1017,17 @@ test('原生看视频：成功用描述，接口拒绝则把同一个视频的�
   assert.equal(watch.frames.length, 0)
 })
 
-test('原生关闭或超时长时，截图照常进入决策且不读取视频直链', async () => {
-  const srcReads = []
-  for (const settings of [{ nativeEnabled: false }, { nativeEnabled: true, maxDurationSec: 30 }]) {
-    const { dy, turns } = setup({
-      decisions: [{ i: 1 }],
-      cfgOver: { model: { vision: 'on' }, ext: { 'video-understand': { nativeApiKey: 'test-key', ...settings } } },
-      siteOpts: { feed: [aweme('7000000000000000001')], videoSrc: async (id) => { srcReads.push(id); return '' } },
-    })
-    assert.equal((await dy.run({ force: true })).ok, true)
-    assert.equal(turns.find((turn) => turn.name === 'douyin').opts.images.length, 3)
-  }
-  assert.deepEqual(srcReads, [])
+test('视频理解模块拒绝整段请求时，截图照常进入决策且不读取视频直链', async () => {
+  let checked = 0
+  const { dy, turns } = setup({
+    decisions: [{ i: 1 }], cfgOver: { model: { vision: 'on' } },
+    siteOpts: { feed: [aweme('7000000000000000001')], videoSrc: async () => assert.fail('已有截图时不应读取直链') },
+    use: () => ({ canWatchNative: async (duration) => { assert.ok(duration > 0); checked++; return false },
+      understand: async () => assert.fail('不应提交整段视频') }),
+  })
+  assert.equal((await dy.run({ force: true })).ok, true)
+  assert.equal(checked, 1)
+  assert.equal(turns.find((turn) => turn.name === 'douyin').opts.images.length, 3)
 })
 
 test('画面：shotsBrowse=0 就不截，模型只看文字（不硬塞图）', async () => {

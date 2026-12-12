@@ -8,24 +8,17 @@ import { UA } from './api.js'
 export const NATIVE_SEE_PROMPT = '把你在视频里看到的东西如实记下来：场景、人物、物体、动作、画面里的文字 / 字幕条 / 贴纸。不要猜剧情，不要编造没出现的内容，不要发表感想。用 3~6 句中文写。'
 const MAX_BYTES = 60 * 1024 * 1024
 
-export async function nativeVideoDigest({ settings = {}, info, url, ffmpeg, log, useVideoUnderstand, spawnImpl = spawn, maxBytes = MAX_BYTES }) {
-  if (!settings.nativeEnabled || !settings.nativeApiKey || !url || !ffmpeg) return ''
-  const limit = Number(settings.maxDurationSec ?? 7200)
-  const duration = Number(info?.duration)
-  if (limit > 0 && (!(duration > 0) || duration > limit)) {
-    log?.debug?.('原生视频跳过：时长未知或超过上限')
-    return ''
-  }
+export async function nativeVideoDigest({ videoUnderstand, url, ffmpeg, log, spawnImpl = spawn, maxBytes }) {
+  if (typeof videoUnderstand?.understand !== 'function' || !url || !ffmpeg) return ''
   let dir
   try {
-    const module = useVideoUnderstand?.()
-    if (typeof module?.understand !== 'function') return ''
     dir = await mkdtemp(join(tmpdir(), 'aurabot-bili-video-'))
     const file = join(dir, 'video.mp4')
-    await downloadRemux({ ffmpeg, url, file, spawnImpl, maxBytes })
+    const downloadLimit = maxBytes ?? videoUnderstand.nativeDownloadLimit?.() ?? MAX_BYTES
+    await downloadRemux({ ffmpeg, url, file, spawnImpl, maxBytes: downloadLimit })
     const { size } = await stat(file)
-    if (size <= 1024 || size > maxBytes) return ''
-    const result = await module.understand({ path: file }, {
+    if (size <= 1024 || size > downloadLimit) return ''
+    const result = await videoUnderstand.understand({ path: file }, {
       native: true, visual: false, preferSubtitle: false, preferAsr: false, prompt: NATIVE_SEE_PROMPT,
     })
     const transcript = result?.transcript

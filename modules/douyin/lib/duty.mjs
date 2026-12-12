@@ -252,10 +252,9 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
   const SEE_PROMPT = '把你在视频里看到的东西如实记下来：场景、人物、物体、动作、画面里的文字 / 字幕条 / 贴纸。不要猜剧情，不要编造没出现的内容，不要发表感想。用 3~6 句中文写。'
 
   /** 完整视频用于原生接口。只抽帧时最多读取 MP4 开头的 12 MiB。 */
-  async function downloadVideo(url, file, { sample = false } = {}) {
+  async function downloadVideo(url, file, { sample = false, maxBytes = (sample ? 12 : 60) * 1024 * 1024 } = {}) {
     const { fetchGuarded } = __lib('core/net.js')
-    const maxBytes = (sample ? 12 : 60) * 1024 * 1024
-    const tooLarge = () => Object.assign(new Error('视频超过 60MB'), { code: 'video-size' })
+    const tooLarge = () => Object.assign(new Error('视频超过本地下载上限'), { code: 'video-size' })
     const signal = AbortSignal.timeout(90_000)
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -325,18 +324,13 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
   async function seeVideo(video, { frames, shots, name }) {
     const fallback = { vtext: '', frames }
     if (video.isImages) return fallback
-    const full = getConfig()
-    const settings = full.ext?.['video-understand']
-    const limit = Number(settings?.maxDurationSec ?? 7200)
     const duration = Number(video.duration)
-    const native = settings?.enabled !== false && settings?.nativeEnabled && settings.nativeApiKey
-      && (!(limit > 0) || (duration > 0 && duration <= limit))
-    const readFrame = shots > 0 && !frames.length ? localFrameReader(full) : null
-    if ((!native && !readFrame) || typeof site.videoSrc !== 'function') return fallback
+    const readFrame = shots > 0 && !frames.length ? localFrameReader(getConfig()) : null
+    if (typeof site.videoSrc !== 'function') return fallback
     let dir
     try {
-      const vu = native ? use?.('video-understand') : null
-      const useNative = typeof vu?.understand === 'function'
+      const vu = use?.('video-understand')
+      const useNative = typeof vu?.understand === 'function' && await vu.canWatchNative?.(duration)
       if (!useNative && !readFrame) return fallback
       const src = await site.videoSrc(video.awemeId)
       if (!src) return fallback
@@ -345,7 +339,7 @@ export function createDouyin({ getConfig, getSettings, setOwner, hub, memory, lo
       if (useNative) {
         let downloaded = false
         try {
-          await downloadVideo(src, file)
+          await downloadVideo(src, file, { maxBytes: vu.nativeDownloadLimit?.() })
           downloaded = true
           const result = await vu.understand({ path: file }, { native: true, visual: false, preferSubtitle: false, preferAsr: false, prompt: SEE_PROMPT })
           const transcript = result?.transcript
